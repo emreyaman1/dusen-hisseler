@@ -282,6 +282,12 @@ function pencere() {
     market: PENCERE_PIYASA[durum.piyasa], defaultScreen: "top_losers", defaultColumn: "overview",
     showToolbar: false, width: "100%", height: 420, colorTheme: tema, locale: "tr",
   });
+  betik.addEventListener("error", () => {
+    if (!betik.isConnected) return; // bu arada başka borsaya geçilmiş
+    delete yer.dataset.imza;        // kutu yeniden açılınca bir daha denenir
+    yer.replaceChildren(el("p", { class: "soluk" },
+      "TradingView penceresi yüklenemedi (reklam engelleyici engelliyor olabilir). Aşağıdaki liste bundan etkilenmez."));
+  });
   yer.replaceChildren(el("div", { class: "tradingview-widget-container" },
     el("div", { class: "tradingview-widget-container__widget" }), betik));
 }

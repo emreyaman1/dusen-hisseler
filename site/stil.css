@@ -111,7 +111,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .pencere summary { cursor: pointer; font-weight: 600; }
 .pencere .not { margin: 6px 0; }
 .pencere a { color: var(--vurgu); }
-#pencere-icerik { min-height: 420px; }
+.tradingview-widget-container { min-height: 420px; }
 
 .ozet {
   display: grid;
