@@ -1,0 +1,40 @@
+name: Geçmiş fiyatları yenile
+
+# Günde bir kez 3 yıllık geçmişi indirip veri/ klasörünü günceller.
+# GitHub zamanlanmış işleri yalnızca ana dalda (main) çalıştırır.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"  # 06.17 İstanbul
+
+permissions:
+  contents: write
+
+concurrency:
+  group: referans
+  cancel-in-progress: false
+
+jobs:
+  referans:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m borsa.referans
+      - name: Değiştiyse kaydet
+        if: ${{ !cancelled() }}  # bir borsa alınamasa da diğerinin verisi kaydedilir
+        run: |
+          git add veri
+          if git diff --cached --quiet; then
+            echo "Değişiklik yok."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "Geçmiş fiyatları güncelle"
+          git push

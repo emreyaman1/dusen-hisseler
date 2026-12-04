@@ -1,5 +1,6 @@
 import json
 import unittest
+from datetime import date
 
 import requests
 
@@ -43,6 +44,41 @@ class Dogrulama(unittest.TestCase):
         cevap = [self.kayit(kod="Z"), self.kayit(ozet=""), "metin"]
         self.assertEqual(gemini.sonucu_dogrula(cevap, {"A": 2}), {})
         self.assertEqual(gemini.sonucu_dogrula({"x": 1}, {"A": 2}), {})
+
+
+    def test_uzun_donem_alanlari(self):
+        kayit = self.kayit(uzun_vade="Uzun.", uzun_guven="yuksek", uzun_haberler=[3, 4, 99])
+        sonuc = gemini.sonucu_dogrula([kayit], {"A": 2}, {"A": 4})["A"]
+        self.assertEqual((sonuc["haberler"], sonuc["uzun_haberler"], sonuc["uzun_guven"]),
+                         ([1], [3, 4], "orta"))
+        bos = gemini.sonucu_dogrula([self.kayit(uzun_haberler=[1])], {"A": 2}, {"A": 4})["A"]
+        self.assertEqual((bos["uzun_vade"], bos["uzun_haberler"], bos["uzun_guven"]), ("", [], "dusuk"))
+
+
+class EskiHaberler(unittest.TestCase):
+    def test_her_yil_ayri_aranir(self):
+        def oge(baslik, tarih):
+            return (f"<item><title>{baslik}</title><link>https://ornek.test/x</link>"
+                    f"<pubDate>{tarih} 08:00:00 GMT</pubDate></item>")
+
+        xml = "<rss><channel>" + "".join([
+            oge("2026 olayı", "Mon, 02 Mar 2026"), oge("A hisse yorumu ve teknik analiz", "Tue, 03 Mar 2026"),
+            oge("2025 olayı", "Mon, 03 Mar 2025"), oge("2024 olayı", "Mon, 04 Mar 2024"),
+            oge("Son hafta olayı", "Tue, 01 Dec 2026")]) + "</channel></rss>"
+
+        class Oturum:
+            sorgular = []
+
+            def get(self, adres, params, timeout):
+                self.sorgular.append(params["q"])
+                return type("C", (), {"content": xml, "raise_for_status": lambda self: None})()
+
+        oturum = Oturum()
+        liste = haberler.eski_haberler("tr", {"kod": "A"}, {}, date(2026, 12, 4), oturum=oturum)
+        self.assertEqual([h["baslik"] for h in liste], ["2026 olayı", "2025 olayı", "2024 olayı"])
+        self.assertEqual(len(oturum.sorgular), 3)
+        self.assertIn("before:2026-09-05", oturum.sorgular[0])
+        self.assertIn("after:2023-12-05", oturum.sorgular[2])
 
 
 class Cevap:

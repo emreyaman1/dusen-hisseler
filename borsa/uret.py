@@ -1,54 +1,36 @@
-"""Verileri toplayıp sitenin okuduğu dosyaları (site/data/*.json) üretir.
+"""Güncel fiyatları, saklanan geçmişi ve yapay zekâ görüşlerini birleştirir.
 
-Komut satırından:  python -m borsa.uret
+Komut satırından deneme (yapay zekâsız):  python -m borsa.uret
 """
 import argparse
-import json
-import os
 import sys
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import numpy as np
 import pandas as pd
 
-from . import gemini, haberler, hesap, piyasalar
-
-KOK = Path(__file__).resolve().parent.parent
-
-
-def ayarlari_oku(yol=KOK / "ayarlar.json"):
-    return json.loads(Path(yol).read_text(encoding="utf-8"))
-
-
-def json_oku(yol, varsayilan):
-    try:
-        return json.loads(Path(yol).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return varsayilan
-
-
-def json_yaz(yol, veri):
-    """Yarım dosya okunmasın diye önce geçici dosyaya yazar."""
-    yol = Path(yol)
-    yol.parent.mkdir(parents=True, exist_ok=True)
-    gecici = yol.with_suffix(".tmp")
-    gecici.write_text(json.dumps(veri, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
-                      encoding="utf-8")
-    for deneme in range(5):
-        try:
-            os.replace(gecici, yol)
-            return
-        except PermissionError:  # Windows: dosya o an okunuyor olabilir
-            time.sleep(0.2 * (deneme + 1))
-    os.replace(gecici, yol)
+from . import dosya, gemini, haberler, hesap, piyasalar, referans
 
 
 def simdi_iso():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def bugun(piyasa):
+    """Borsanın bulunduğu yerdeki tarih."""
+    return datetime.now(ZoneInfo(piyasalar.PIYASALAR[piyasa]["saat_dilimi"])).date()
+
+
+def eksik_is_gunu(son_gun, gun):
+    """İki gün arasında (ikisi de hariç) kalan hafta içi gün sayısı."""
+    ilk = pd.Timestamp(son_gun) + pd.Timedelta(days=1)
+    return max(int(np.busday_count(ilk.date(), pd.Timestamp(gun).date())), 0)
 
 
 def gorus_gerekli(kayit, hisse, ayar, simdi=None):
@@ -65,86 +47,122 @@ def gorus_gerekli(kayit, hisse, ayar, simdi=None):
 
 
 class Uretici:
-    def __init__(self, ayarlar, veri_klasoru=KOK / "site" / "data",
-                 onbellek=KOK / "onbellek", analist=None, yaz=print):
+    def __init__(self, ayarlar, referans_klasoru=referans.KLASOR, onbellek=dosya.KOK / "onbellek",
+                 analist=None, yaz=print, saat=time.monotonic):
         self.ayarlar = ayarlar
         self.yz = ayarlar["yapay_zeka"]
-        self.veri_klasoru = Path(veri_klasoru)
+        self.referans_klasoru = Path(referans_klasoru)
         self.onbellek = Path(onbellek)
         self.analist = analist or gemini.Analist(
             gemini.anahtar_bul(), self.yz["modeller"], self.yz["istekler_arasi_saniye"], yaz=yaz)
         self.gunluk = yaz
-        self.kilit = threading.RLock()     # veri ve görüş dosyaları
+        self.saat = saat
+        self.kilit = threading.RLock()     # veri ve görüşler
         self.yz_kilidi = threading.Lock()  # aynı anda tek Gemini isteği
-        self.veri = {}
-        self.gorusler = {p: json_oku(self.onbellek / f"gorus_{p}.json", {})
+        self.referanslar = {p: self._referans_oku(p) for p in piyasalar.PIYASALAR}
+        self.ham = {}   # piyasa -> (güncel liste, endeks)
+        self.veri = {}  # piyasa -> sayfaya verilecek veri
+        self.surum = dict.fromkeys(piyasalar.PIYASALAR, 0)  # veri her değiştiğinde artar
+        self._bellek = {p: {} for p in piyasalar.PIYASALAR}
+        self.gorusler = {p: dosya.json_oku(self.onbellek / f"gorus_{p}.json", {})
                          for p in piyasalar.PIYASALAR}
-        self._gecmis = {}
         self._denendi = {}
+        self._eski_haber = {}    # (piyasa, kod) -> (an, başlıklar); eski haber sık değişmez
+        self.istekler = deque()  # son 24 saatte Gemini'ye giden paketlerin zamanları
 
-    # ---------- fiyat verisi ----------
+    # ---------- geçmiş ----------
 
-    def _gecmis_al(self, piyasa, semboller):
-        an, veri = self._gecmis.get(piyasa, (0, None))
-        omur = self.ayarlar["gecmis_yenileme_dakika"] * 60
-        if veri is None or time.monotonic() - an > omur:
-            self.gunluk(f"[{piyasa}] geçmiş fiyatlar indiriliyor ({len(semboller)} hisse)...")
-            veri = piyasalar.gecmis(semboller)
-            self._gecmis[piyasa] = (time.monotonic(), veri)
-        return veri
+    def _referans_oku(self, piyasa):
+        adaylar = [dosya.json_oku(klasor / f"referans_{piyasa}.json")
+                   for klasor in (self.referans_klasoru, self.onbellek)]
+        return max(filter(None, adaylar), key=lambda a: (a["son_gun"], a["olusturma"]),
+                   default=None)
 
-    def _sektorler(self, piyasa):
-        yol = self.onbellek / f"sektor_{piyasa}.json"
-        kayit = json_oku(yol, {})
-        if time.time() - kayit.get("an", 0) < 24 * 3600:
-            return kayit["harita"]
-        try:
-            harita = piyasalar.sektor_haritasi(piyasa, self.ayarlar["piyasalar"][piyasa])
-        except Exception as hata:
-            self.gunluk(f"[{piyasa}] sektör bilgisi alınamadı: {type(hata).__name__}")
-            return kayit.get("harita", {})
-        json_yaz(yol, {"an": time.time(), "harita": harita})
-        return harita
+    def referans_eskimis(self, piyasa):
+        """Saklanan geçmiş yok ya da arada iki ve daha çok işlem günü eksik."""
+        kayit = self.referanslar[piyasa]
+        if not kayit:
+            return True
+        veri = self.veri.get(piyasa)
+        gun = veri["islem_gunu"] if veri else bugun(piyasa)
+        return eksik_is_gunu(kayit["son_gun"], gun) >= 2
 
-    def _endeks(self, piyasa):
-        sembol, ad = piyasalar.PIYASALAR[piyasa]["endeks"]
-        try:
-            seri = piyasalar.gecmis([sembol])[0][sembol].dropna()
-        except Exception as hata:
-            self.gunluk(f"[{piyasa}] endeks alınamadı: {type(hata).__name__}")
-            return {"ad": ad, "fiyat": None, "degisim": {}}
-        fiyat, gun = float(seri.iloc[-1]), seri.index[-1]
-        degisim, _ = hesap.degisimler(seri, gun, fiyat, None, None)
-        return {"ad": ad, "fiyat": round(fiyat, 2), "degisim": degisim}
+    def referans_yenile(self, piyasa):
+        yeni = referans.hazirla(piyasa, self.ayarlar, self.referanslar[piyasa], yaz=self.gunluk)
+        referans.kaydet(self.onbellek / f"referans_{piyasa}.json", yeni)
+        with self.kilit:
+            self.referanslar[piyasa] = yeni
+            self._bellek[piyasa] = {}
+            if piyasa in self.ham:
+                self._derle(piyasa)
+        self.gunluk(f"[{piyasa}] geçmiş fiyatlar hazır (son gün {yeni['son_gun']}).")
+
+    # ---------- güncel fiyat ----------
 
     def veri_guncelle(self, piyasa):
-        bilgi = piyasalar.PIYASALAR[piyasa]
         anlik = piyasalar.anlik_liste(piyasa, self.ayarlar["piyasalar"][piyasa])
-        # Endeks de istenir: Yahoo bir günü hisselerde atlasa bile işlem günü takvimi eksilmez.
-        tablo, bolunmeler = self._gecmis_al(piyasa, sorted(anlik) + [bilgi["endeks"][0]])
-        sektor = self._sektorler(piyasa)
-        veri = derle(piyasa, anlik, tablo, sektor, self._endeks(piyasa),
-                     self.ayarlar["liste_uzunlugu"], bolunmeler)
+        try:
+            endeks = piyasalar.endeks_anlik(piyasa)
+        except Exception as hata:
+            self.gunluk(f"[{piyasa}] endeks alınamadı: {type(hata).__name__}")
+            endeks = None
         with self.kilit:
-            self.veri[piyasa] = veri
-            self.yayinla(piyasa)
-        self.gunluk(f"[{piyasa}] {bilgi['ad']}: {len(veri['hisseler'])} hisse güncellendi.")
+            if endeks is None and piyasa in self.ham:
+                endeks = self.ham[piyasa][1]
+            self.ham[piyasa] = (anlik, endeks)
+            return self._derle(piyasa)
+
+    def _derle(self, piyasa):
+        anlik, endeks = self.ham[piyasa]
+        veri = derle(piyasa, anlik, self.referanslar[piyasa], endeks,
+                     self.ayarlar["liste_uzunlugu"], self._bellek[piyasa])
+        self.veri[piyasa] = veri
+        self.surum[piyasa] += 1
         return veri
 
     # ---------- yapay zekâ görüşü ----------
 
-    def bekleyenler(self, piyasa):
-        """Listelerde olup yeni görüşe ihtiyacı olan hisseler, önem sırasıyla."""
+    def kota_var(self):
+        """Ücretsiz Gemini hakkı bir günde tükenmesin diye kendi sınırımız."""
+        simdi = self.saat()
+        with self.kilit:
+            while self.istekler and simdi - self.istekler[0] >= 24 * 3600:
+                self.istekler.popleft()
+            son_saat = sum(1 for an in self.istekler if simdi - an < 3600)
+            return son_saat < self.yz["saatlik_sinir"] and len(self.istekler) < self.yz["gunluk_sinir"]
+
+    def bekleyenler(self, piyasa, kodlar):
+        """`kodlar` içinden yeni görüşe ihtiyacı olanlar, verilen sırayla."""
         veri = self.veri.get(piyasa)
         if not veri:
             return []
         hisseler = {h["kod"]: h for h in veri["hisseler"]}
-        simdi = time.monotonic()
+        simdi = self.saat()
         return [
-            kod for kod in hesap.oncelik_sirasi(veri["listeler"])
-            if gorus_gerekli(self.gorusler[piyasa].get(kod), hisseler[kod], self.yz)
+            kod for kod in kodlar
+            if kod in hisseler
+            and gorus_gerekli(self.gorusler[piyasa].get(kod), hisseler[kod], self.yz)
             and simdi - self._denendi.get((piyasa, kod), -1e9) > 30 * 60
         ]
+
+    def _haber_topla(self, piyasa, hisse):
+        """(son haberler, 3 aydan eski haberler)"""
+        dil = piyasalar.PIYASALAR[piyasa]["haber"]
+        yakin = haberler.hisse_haberleri(
+            piyasa, hisse, dil, self.yz["haber_gun"], self.yz["haber_sayisi"])
+        eski = []
+        # Uzun dönemde düşmemiş hisse için eski haber aramaya gerek yok.
+        if any((hisse["degisim"].get(d) or 0) < 0 for d in hesap.UZUN_DONEMLER):
+            anahtar = (piyasa, hisse["kod"])
+            an, eski = self._eski_haber.get(anahtar, (None, []))
+            if an is None or self.saat() - an > 24 * 3600:
+                eski = haberler.eski_haberler(
+                    piyasa, hisse, dil, bugun(piyasa), self.yz["eski_haber_sayisi"])
+                if eski:
+                    self._eski_haber[anahtar] = (self.saat(), eski)
+            gorulen = {n["baslik"].casefold() for n in yakin}
+            eski = [n for n in eski if n["baslik"].casefold() not in gorulen]
+        return yakin, eski
 
     def gorus_al(self, piyasa, kodlar):
         """Verilen hisseler için haber toplar, Gemini'ye sorar, sonucu kaydeder."""
@@ -156,49 +174,58 @@ class Uretici:
         if not secilen:
             return {}
 
-        def topla(h):
-            return haberler.hisse_haberleri(
-                piyasa, h, bilgi["haber"], self.yz["haber_gun"], self.yz["haber_sayisi"])
-
         with ThreadPoolExecutor(max_workers=5) as havuz:
-            bulunan = dict(zip((h["kod"] for h in secilen), havuz.map(topla, secilen)))
+            bulunan = dict(zip((h["kod"] for h in secilen),
+                               havuz.map(lambda h: self._haber_topla(piyasa, h), secilen)))
 
-        girdi = [{
-            "kod": h["kod"], "sirket": h["ad"], "sektor": h["sektor"] or "bilinmiyor",
-            "fiyat": h["fiyat"], "degisim": gemini.donemleri_adlandir(h["degisim"]),
-            "sektor_tipik_degisim": gemini.donemleri_adlandir(
-                veri["sektor_ortancalari"].get(h["sektor"], {})),
-            "hacim_ortalamaya_orani": h["hacim_orani"],
-            "verisi_supheli_donemler": [gemini.DONEM_ADLARI[d] for d in h["supheli"]],
-            "haberler": [f'{i}. [{n["tarih"]}] {n["baslik"]} ({n["kaynak"]})'
-                         for i, n in enumerate(bulunan[h["kod"]], 1)],
-        } for h in secilen]
-        istem = gemini.istem_yaz(bilgi["ad"], veri["endeks"], girdi,
-                                 datetime.now(ZoneInfo(bilgi["saat_dilimi"])).strftime("%Y-%m-%d"))
+        def numarali(liste, ilk):
+            return [f'{i}. [{n["tarih"]}] {n["baslik"]} ({n["kaynak"]})'
+                    for i, n in enumerate(liste, ilk)]
+
+        girdi = []
+        for h in secilen:
+            yakin, eski = bulunan[h["kod"]]
+            girdi.append({
+                "kod": h["kod"], "sirket": h["ad"], "sektor": h["sektor"] or "bilinmiyor",
+                "fiyat": h["fiyat"], "degisim": gemini.donemleri_adlandir(h["degisim"]),
+                "sektor_tipik_degisim": gemini.donemleri_adlandir(
+                    veri["sektor_ortancalari"].get(h["sektor"], {})),
+                "hacim_ortalamaya_orani": h["hacim_orani"],
+                "verisi_supheli_donemler": [gemini.DONEM_ADLARI[d] for d in h["supheli"]],
+                "haberler": numarali(yakin, 1),
+                "eski_haberler": numarali(eski, len(yakin) + 1),
+            })
+        istem = gemini.istem_yaz(bilgi["ad"], veri["endeks"], girdi, f"{bugun(piyasa):%Y-%m-%d}")
 
         with self.yz_kilidi:
+            self.istekler.append(self.saat())
             cevap, model = self.analist.sor(istem)
-        sonuc = gemini.sonucu_dogrula(cevap, {k: len(v) for k, v in bulunan.items()})
+        sonuc = gemini.sonucu_dogrula(
+            cevap, {k: len(y) for k, (y, e) in bulunan.items()},
+            {k: len(y) + len(e) for k, (y, e) in bulunan.items()})
 
         with self.kilit:
             for kod, gorus in sonuc.items():
+                yakin, eski = bulunan[kod]
+                tumu = yakin + eski
                 numaralar = gorus.pop("haberler")
+                uzun_numaralar = gorus.pop("uzun_haberler")
                 self.gorusler[piyasa][kod] = {
                     **gorus, "model": model, "zaman": simdi_iso(),
                     "degisim_1g": hisseler[kod]["degisim"].get("1g"),
-                    "haberler": [bulunan[kod][n - 1] for n in numaralar],
-                    "diger_haberler": [n for i, n in enumerate(bulunan[kod], 1)
-                                       if i not in numaralar][:4],
+                    "haberler": [tumu[n - 1] for n in numaralar],
+                    "uzun_haberler": [tumu[n - 1] for n in uzun_numaralar],
+                    "diger_haberler": [n for i, n in enumerate(yakin, 1) if i not in numaralar][:4],
                 }
-            json_yaz(self.onbellek / f"gorus_{piyasa}.json", self.gorusler[piyasa])
-            self.yayinla(piyasa)
+            dosya.json_yaz(self.onbellek / f"gorus_{piyasa}.json", self.gorusler[piyasa])
+            self.surum[piyasa] += 1
         return sonuc
 
-    def yz_adimi(self, piyasa):
-        """Sıradaki bir paket hisse için görüş alır. Alınan görüş sayısını döndürür."""
-        if not self.analist.hazir():
+    def yz_adimi(self, piyasa, kodlar):
+        """`kodlar` içinden sıradaki bir paket için görüş alır. Alınan görüş sayısını döndürür."""
+        if not self.analist.hazir() or not self.kota_var():
             return 0
-        paket = self.bekleyenler(piyasa)[: self.yz["paket_boyutu"]]
+        paket = self.bekleyenler(piyasa, kodlar)[: self.yz["paket_boyutu"]]
         if not paket:
             return 0
         self.gunluk(f"[{piyasa}] Gemini'ye soruluyor: {', '.join(paket)}")
@@ -206,63 +233,100 @@ class Uretici:
             sonuc = self.gorus_al(piyasa, paket)
         except gemini.YzHatasi as hata:
             self.gunluk(f"[{piyasa}] {hata}")
-            with self.kilit:
-                self.yayinla(piyasa)
+            self.surum[piyasa] += 1  # hata mesajı sayfaya yansısın
             return 0
         for kod in paket:
             if kod not in sonuc:
-                self._denendi[(piyasa, kod)] = time.monotonic()
+                self._denendi[(piyasa, kod)] = self.saat()
         self.gunluk(f"[{piyasa}] {len(sonuc)} görüş alındı.")
         return len(sonuc)
 
-    # ---------- yayın ----------
+    # ---------- sayfaya verilen ----------
 
-    def yayinla(self, piyasa):
+    def cikti(self, piyasa, ilgi=()):
+        """Sayfanın okuduğu veri; fiyatlar henüz çekilmediyse None."""
         with self.kilit:
             veri = self.veri.get(piyasa)
             if not veri:
-                return
-            cikti = dict(veri)
-            cikti["gorusler"] = {
+                return None
+            sonuc = dict(veri)
+            sonuc["gorusler"] = {
                 h["kod"]: self.gorusler[piyasa][h["kod"]]
                 for h in veri["hisseler"] if h["kod"] in self.gorusler[piyasa]
             }
-            cikti["yz"] = {"anahtar_var": bool(self.analist.anahtar),
-                           "mesaj": self.analist.hata,
-                           "bekleyen": len(self.bekleyenler(piyasa))}
-            json_yaz(self.veri_klasoru / f"{piyasa}.json", cikti)
+            mesaj = self.analist.hata
+            if not mesaj and not self.kota_var():
+                mesaj = "Yapay zekâ için istek sınırımız doldu; görüşler bir süre sonra yenilenecek."
+            sonuc["yz"] = {"anahtar_var": bool(self.analist.anahtar), "mesaj": mesaj,
+                           "bekleyen": len(self.bekleyenler(piyasa, ilgi)),
+                           "gecerlilik_saat": self.yz["gecerlilik_saat"]}
+            return sonuc
 
 
-def derle(piyasa, anlik, tablo, sektor, endeks, liste_uzunlugu, bolunmeler=None):
-    """Ham fiyat verisinden sitenin kullanacağı yapıyı oluşturur."""
+def derle(piyasa, anlik, kayitli, endeks, liste_uzunlugu, bellek=None):
+    """Güncel fiyatlar ve saklanan geçmişten sitenin kullanacağı yapıyı oluşturur.
+
+    `kayitli` referans verisidir (henüz yoksa None), `endeks` (gün, değer, günlük
+    değişim) üçlüsüdür. `bellek`, aynı referansla art arda çağrılarda geçmişin
+    yeniden hesaplanmasını önler.
+    """
     bilgi = piyasalar.PIYASALAR[piyasa]
     bolge = ZoneInfo(bilgi["saat_dilimi"])
+    bellek = {} if bellek is None else bellek
+    if "tablo" not in bellek:
+        bellek["tablo"] = referans.seyrek_tablo(kayitli)
+    tablo = bellek["tablo"]
+    kayitlar = kayitli["hisseler"] if kayitli else {}
+
+    def ozet(sembol, gun, limit):
+        if (sembol, gun) not in bellek:
+            kayit = kayitlar.get(sembol, {})
+            kapanis = tablo[sembol] if sembol in tablo else pd.Series(index=tablo.index, dtype=float)
+            hatali = pd.Timestamp(kayit["b"]) if "b" in kayit else None
+            bellek[sembol, gun] = hesap.gecmis_ozeti(kapanis, gun, limit, hatali, kayit.get("s", []))
+        return bellek[sembol, gun]
+
+    def yerel_gun(an):
+        return pd.Timestamp(datetime.fromtimestamp(an, bolge).date())
+
     en_yeni = max(h["zaman"] for h in anlik.values())
     hisseler = []
     for sembol, h in anlik.items():
         if en_yeni - h["zaman"] > 7 * 86400:
             continue  # bir haftadır işlem görmeyen (durdurulmuş) hisse
-        gun = pd.Timestamp(datetime.fromtimestamp(h["zaman"], bolge).date())
-        kapanis = tablo[sembol] if sembol in tablo.columns else pd.Series(index=tablo.index, dtype=float)
-        hatali = hesap.duzeltilmemis_bolunme(kapanis, (bolunmeler or {}).get(sembol, []))
-        degisim, supheli = hesap.degisimler(
-            kapanis, gun, h["fiyat"], h["degisim_gun"], bilgi["gunluk_limit"], hatali)
+        gun = yerel_gun(h["zaman"])
+        gecmisi = ozet(sembol, gun, bilgi["gunluk_limit"])
+        degisim, supheli = hesap.ozetten_degisim(
+            gecmisi, h["fiyat"], h["degisim_gun"], bilgi["gunluk_limit"])
+        if hesap.olcek_uyumsuz(gecmisi, gun, h["fiyat"], h["degisim_gun"]):
+            supheli = [d for d in hesap.DONEMLER
+                       if degisim[d] is not None and (d != "1g" or d in supheli)]
         hisseler.append({
             "kod": h["kod"], "ad": h["ad"], "kisa_ad": h["kisa_ad"],
-            "sektor": sektor.get(sembol, ""),
+            "sektor": kayitlar.get(sembol, {}).get("e", ""),
             "fiyat": h["fiyat"], "piyasa_degeri": h["piyasa_degeri"],
             "degisim": degisim, "supheli": supheli,
             "hacim_orani": round(h["hacim"] / h["ortalama_hacim"], 2) if h["ortalama_hacim"] else None,
-            "grafik": hesap.mini_grafik(kapanis, gun, h["fiyat"]),
         })
     hisseler.sort(key=lambda h: h["piyasa_degeri"], reverse=True)
+
+    sembol, ad = bilgi["endeks"]
+    endeks_bilgisi = {"ad": ad, "fiyat": None, "degisim": {}}
+    if endeks:
+        gun, deger, gunluk = endeks
+        degisim, _ = hesap.ozetten_degisim(ozet(sembol, gun, None), deger, gunluk, None)
+        endeks_bilgisi.update(fiyat=round(deger, 2), degisim=degisim)
+
     gecikmeler = [h["gecikme_dk"] for h in anlik.values() if h["gecikme_dk"] is not None]
     return {
         "piyasa": piyasa, "ad": bilgi["ad"], "para": bilgi["para"],
         "olusturma": simdi_iso(),
         "son_islem": datetime.fromtimestamp(en_yeni, timezone.utc).isoformat(timespec="seconds"),
+        "islem_gunu": f"{yerel_gun(en_yeni):%Y-%m-%d}",
         "gecikme_dk": max(gecikmeler, default=15),
-        "endeks": endeks, "liste_uzunlugu": liste_uzunlugu,
+        "gecmis_gunu": kayitli["son_gun"] if kayitli else None,
+        "grafik_surumu": kayitli["olusturma"] if kayitli else "",
+        "endeks": endeks_bilgisi, "liste_uzunlugu": liste_uzunlugu,
         "listeler": {d: hesap.en_cok_dusenler(hisseler, d, liste_uzunlugu) for d in hesap.DONEMLER},
         "sektor_ortancalari": hesap.sektor_ortancalari(hisseler),
         "hisseler": hisseler,
@@ -270,35 +334,29 @@ def derle(piyasa, anlik, tablo, sektor, endeks, liste_uzunlugu, bolunmeler=None)
 
 
 def main(argv=None):
-    ayristirici = argparse.ArgumentParser(description="Düşen hisse verilerini üretir.")
+    ayristirici = argparse.ArgumentParser(description="Güncel veriyi çekip özetini yazar.")
     ayristirici.add_argument("--piyasa", nargs="+", choices=list(piyasalar.PIYASALAR),
                              default=list(piyasalar.PIYASALAR))
-    ayristirici.add_argument("--en-cok-paket", type=int, default=20,
-                             help="Bir çalıştırmada en fazla Gemini isteği")
+    ayristirici.add_argument("--referans-klasoru", type=Path, default=referans.KLASOR)
     secenek = ayristirici.parse_args(argv)
-    uretici = Uretici(ayarlari_oku(), yaz=lambda m: print(m, flush=True))
-
-    basarili = []
+    uretici = Uretici(dosya.ayarlari_oku(), referans_klasoru=secenek.referans_klasoru,
+                      analist=gemini.Analist(None, []), yaz=lambda m: print(m, flush=True))
+    sorun = False
     for piyasa in secenek.piyasa:
         try:
-            uretici.veri_guncelle(piyasa)
-            basarili.append(piyasa)
+            veri = uretici.veri_guncelle(piyasa)
         except Exception as hata:
             print(f"[{piyasa}] HATA: {type(hata).__name__}: {hata}", file=sys.stderr, flush=True)
-    if not basarili:
-        return 1
-
-    paket = 0
-    ilerleme = True
-    while ilerleme and paket < secenek.en_cok_paket:
-        ilerleme = False
-        for piyasa in basarili:  # sırayla: kota biterse iki piyasa da pay almış olsun
-            if paket < secenek.en_cok_paket and uretici.yz_adimi(piyasa):
-                paket += 1
-                ilerleme = True
-    if not uretici.analist.anahtar:
-        print(uretici.analist.hata)
-    return 0
+            sorun = True
+            continue
+        print(f"{veri['ad']}: {len(veri['hisseler'])} hisse, geçmiş {veri['gecmis_gunu']}, "
+              f"son işlem {veri['son_islem']}, {veri['endeks']['ad']} {veri['endeks']['degisim']}")
+        hisseler = {h["kod"]: h for h in veri["hisseler"]}
+        for donem, liste in veri["listeler"].items():
+            supheli = sum(donem in h["supheli"] for h in veri["hisseler"])
+            ilk = ", ".join(f"{k} {hisseler[k]['degisim'][donem]}" for k in liste[:4])
+            print(f"  {donem}: {ilk}  (şüpheli {supheli})")
+    return 1 if sorun else 0
 
 
 if __name__ == "__main__":

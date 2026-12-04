@@ -1,101 +1,94 @@
 # Düşen Hisseler
 
-Borsa İstanbul ve ABD borsalarında **en çok düşen hisseleri** 1 gün, 1 hafta, 1 ay ve 3 ay
-bazında gösterir. Her hissenin yanında **Google Gemini'nin "neden düşmüş olabilir?" görüşü**
-ve dayandığı haber bağlantıları bulunur.
+Borsa İstanbul ve ABD borsalarında **en çok düşen hisseleri** 1 gün, 1 hafta, 1 ay, 3 ay,
+1 yıl, 2 yıl ve 3 yıl bazında gösteren bir internet sitesi. Her hissenin yanında
+**Google Gemini'nin "neden düşmüş olabilir?" görüşü** ve dayandığı haber bağlantıları bulunur.
 
-> **Yatırım tavsiyesi değildir.** Program al ya da sat demez. Karar ve sorumluluk kullanıcınındır.
+> **Yatırım tavsiyesi değildir.** Site al ya da sat demez. Karar ve sorumluluk kullanıcınındır.
 
-## Bilgisayarda çalıştırmak (Windows)
+## Veriler ne kadar güncel
 
-1. [Python](https://www.python.org/downloads/) 3.11 ya da yenisi kurulu olmalı.
-2. Bu sayfada **Code → Download ZIP** ile projeyi indirip bir klasöre çıkarın.
-3. Klasördeki **`BASLAT.bat`** dosyasına çift tıklayın.
+| Ne | Ne sıklıkla | Not |
+|---|---|---|
+| Fiyatlar | Sayfa açıkken dakikada bir | Borsa İstanbul verisi kaynağında yaklaşık 15 dakika gecikmelidir |
+| Yapay zekâ görüşü | Bakılan hisseler için 2 saatte bir | Fiyat 3 puan daha düşerse daha erken |
+| Geçmiş fiyatlar (3 yıl) | Günde bir | GitHub'daki zamanlanmış iş yeniler |
 
-Tarayıcıda `http://127.0.0.1:8765` açılır. İlk açılışta kurulum ve veri indirme birkaç dakika
-sürer. Fiyatlar 5 dakikada bir tazelenir; siyah pencere açık kaldığı sürece program çalışır.
+Kimse sayfaya bakmazken fiyat ve görüş istenmez; ücretsiz Gemini kotası boşa harcanmaz.
+Gecikmesiz borsa verisi ücretlidir ve dağıtım lisansı gerektirir; bu projede yoktur.
 
-### Gemini anahtarı
+## Siteyi internette yayına almak (Render, ücretsiz)
 
-Program anahtarı `borsa_API_KEY` ortam değişkeninden okur (yedek ad: `GEMINI_API_KEY`).
-Anahtar hiçbir dosyaya yazılmaz. Henüz tanımlı değilse
-[Google AI Studio](https://aistudio.google.com/apikey)'dan ücretsiz anahtar alıp PowerShell'de:
+Gerekenler: bu GitHub hesabı ve bir [Google AI Studio](https://aistudio.google.com/apikey) anahtarı.
 
-```powershell
-setx borsa_API_KEY "ANAHTARINIZ"
-```
+1. [render.com](https://render.com) adresinde **GitHub ile** hesap açın.
+2. Sağ üstten **New → Blueprint** seçin, GitHub'a erişim izni verip `dusen-hisseler`
+   deposunu bağlayın.
+3. Render iki değer sorar:
+   - `borsa_API_KEY`: Gemini anahtarınız.
+   - `SITE_SIFRESI`: siteyi açarken sorulacak parola. **Uzun bir parola yazmanız önerilir**
+     (aşağıdaki "Herkese açık yayınlamadan önce" bölümüne bakın). Kullanıcı adı olarak
+     herhangi bir şey yazılabilir.
+4. **Apply** deyin. Birkaç dakika sonra Render size `https://….onrender.com` adresi verir.
 
-Anahtar yoksa fiyat listeleri yine çalışır, yalnızca görüşler boş kalır.
+Ücretsiz planda site 15 dakika kimse bakmazsa uykuya geçer; sonraki ilk açılış yaklaşık
+1 dakika sürer ve görüşler yeniden hazırlanır. Hiç uyumaması için Render'ın ücretli planı
+gerekir. Güncel koşullar: [Render ücretsiz plan](https://render.com/docs/free). Render kayıt
+sırasında kart isteyebilir.
 
-## Sayfada neler var
+### Herkese açık yayınlamadan önce
 
-- Borsa İstanbul / ABD seçimi ve 1 gün, 1 hafta, 1 ay, 3 ay sekmeleri
-- Seçilen dönemde en çok düşen 20 hisse, son 3 ayın küçük fiyat çizgisi
-- Her hisse için yapay zekâ görüşü: özet, olası nedenler, güven düzeyi, kaynak haberler
+Borsa İstanbul verisini herkese açık yayınlamak, gecikmeli olsa bile
+[veri dağıtım lisansı](https://borsaistanbul.com/veriler/veri-yayini) gerektirebilir;
+Yahoo'nun kullanım koşulları da verinin yeniden yayınlanmasını kısıtlar. Herkese hisse yorumu
+sunmanın sermaye piyasası mevzuatı açısından durumunu bir uzmana danışın. Siteyi yalnız kendiniz
+için kullanacaksanız `SITE_SIFRESI` tanımlayın.
+
+## Sitede neler var
+
+- Borsa İstanbul / ABD seçimi ve yedi dönem
+- Seçilen dönemde en çok düşen 20 hisse ve o döneme uyan küçük fiyat çizgisi
+- Yapay zekâ görüşü: özet, olası nedenler, güven düzeyi, kaynak haberler; yıllık dönemlerde
+  ayrıca uzun dönem açıklaması (eski haber başlıklarına dayanır)
 - Endeks ve sektörle karşılaştırma
 - Hisse arama, sektör ve şirket büyüklüğü süzgeçleri
-- **Gemini'ye sor / Görüşü yenile** düğmesi (yalnız bilgisayarda çalışırken)
+- İstenen hisse için **Görüşü yenile** düğmesi
 
-## Nasıl çalışır
+## Bilinmesi gereken sınırlar
 
-| Parça | Kaynak |
-|---|---|
-| Fiyatlar | Yahoo Finance (`yfinance` kütüphanesi) |
-| Haber başlıkları | Google Haberler (RSS) |
-| Görüş | Google Gemini API; fiyat verisi ve başlıklar gönderilir |
+- **Yahoo verisi resmî değildir.** Eksik ya da hatalı olabilir, erişim bir gün kapanabilir.
+- **Uzun dönem değişimleri enflasyondan arındırılmamıştır** (TL ya da dolar). Bölünme ve
+  temettü hesaba katılır. Listede yalnızca bugün işlem gören şirketler vardır.
+- **Bedelsiz ve bölünme.** Borsa İstanbul'da günlük %10 sınırını aşan sıçramalar ile geçmişe
+  yansıtılmamış bölünmeler "şüpheli" sayılıp sıralamadan çıkarılır. Her durumu yakalayamayabilir.
+- **Görüşler yanılabilir.** Gemini yalnızca haber *başlıklarını* görür, haberin içini okumaz.
+  Yıllar süren bir düşüşü birkaç başlıkla açıklamak özellikle zayıftır. KAP / SEC
+  açıklamalarını okuyun.
+- **Gemini kotası sınırlıdır.** Site kendine saatte 30, günde 300 istek sınırı koyar (her istek
+  en çok 10 hisse). Gemini'nin ücretsiz katmanında gönderilen içerik Google ürünlerini
+  geliştirmek için kullanılabilir; gönderilen yalnızca herkese açık fiyat ve haber bilgisidir.
 
-Hangi hisseler izlenir:
+## Hangi hisseler izlenir
 
 - **Borsa İstanbul:** günlük ortalama işlem tutarı 10 milyon TL'nin üstündeki hisseler.
 - **ABD:** piyasa değeri 10 milyar doların üstündeki şirketler (NYSE, Nasdaq).
 
-## Bilinmesi gereken sınırlar
-
-- **Tam anlık değildir.** Fiyatlar Yahoo'dan yaklaşık 15–20 dakika gecikmeli gelir.
-- **Yahoo verisi resmî değildir.** Eksik ya da hatalı olabilir, erişim bir gün kapanabilir.
-- **Bedelsiz ve bölünme.** Borsa İstanbul'da günlük %10 sınırını aşan sıçramalar ile
-  geçmişe yansıtılmamış bölünmeler "şüpheli" sayılıp sıralamadan çıkarılır. Her durumu
-  yakalayamayabilir.
-- **Görüşler yanılabilir.** Gemini yalnızca haber *başlıklarını* görür, haberin içini okumaz.
-  "Güven: yüksek" bile doğruluk garantisi değildir; kaynak haberi ve KAP / SEC açıklamalarını okuyun.
-- **Ücretsiz Gemini kotası sınırlıdır.** Görüşler 10'arlı paketlerle istenir ve 12 saat saklanır.
-  Kota dolarsa program bekleyip yeniden dener. Gemini'nin kendi Google araması ücretsiz
-  anahtarda kapalı olduğu için haberleri program toplar.
-- Ücretsiz katmanda gönderilen içeriği Google ürünlerini geliştirmek için kullanabilir.
-  Programın gönderdiği yalnızca herkese açık fiyat ve haber bilgisidir.
-
-## İnternette yayınlamak (isteğe bağlı, varsayılan olarak kapalı)
-
-GitHub Pages ile site bir internet adresinden açılabilir. **Önce şunu düşünün:** Borsa İstanbul
-verisini herkese açık yayınlamak, gecikmeli olsa bile
-[veri dağıtım lisansı](https://borsaistanbul.com/veriler/veri-yayini) gerektirebilir; Yahoo'nun
-kullanım koşulları da verinin yeniden yayınlanmasını kısıtlar. Herkese hisse yorumu sunmanın
-sermaye piyasası mevzuatı açısından durumunu da bir uzmana danışın. Kişisel kullanım için
-bilgisayarda çalıştırmak yeterlidir.
-
-Yayınlamaya karar verirseniz:
-
-1. Repo'yu herkese açık yapın (ücretsiz hesapta Pages bunu ister).
-2. **Settings → Pages → Source:** `GitHub Actions`.
-3. Anahtarı repo sırrı olarak ekleyin:
-   ```powershell
-   gh secret set BORSA_API_KEY --repo emreyaman1/dusen-hisseler --body ([Environment]::GetEnvironmentVariable('borsa_API_KEY','User'))
-   ```
-4. **Settings → Secrets and variables → Actions → Variables:** `SITE_YAYINI` = `acik`.
-5. **Actions → Siteyi güncelle ve yayınla → Run workflow.**
-
-Yayındaki site hafta içi borsa saatlerinde yaklaşık 30 dakikada bir güncellenir
-(GitHub zamanlanmış işleri geciktirebilir). "Gemini'ye sor" düğmesi yayındaki sitede yoktur.
-
 ## Ayarlar
 
-`ayarlar.json` dosyasından değiştirilir: liste uzunluğu, yenileme sıklığı, hisse eleme
-eşikleri, kullanılacak Gemini modelleri.
+`ayarlar.json`: liste uzunluğu, fiyat yenileme sıklığı, hisse eleme eşikleri, görüşün geçerlilik
+süresi, istek sınırları, kullanılacak Gemini modelleri.
 
 ## Geliştirme
 
+Bilgisayarda denemek için (Python 3.11+). Anahtar `borsa_API_KEY` ortam değişkeninden okunur;
+hiçbir dosyaya yazılmaz.
+
 ```powershell
 pip install -r requirements.txt
+```
+
+```powershell
+python sunucu.py
 ```
 
 ```powershell
@@ -104,10 +97,12 @@ python -m unittest discover -s tests -t .
 
 ```
 borsa/piyasalar.py  Yahoo'dan hisse listesi ve fiyatlar
+borsa/referans.py   3 yıllık geçmişten dönem başı fiyatları (veri/ klasörü)
 borsa/hesap.py      dönem değişimleri, sıralama, şüpheli veri
-borsa/haberler.py   haber başlıkları
+borsa/haberler.py   haber başlıkları (Google Haberler)
 borsa/gemini.py     yapay zekâ görüşü
-borsa/uret.py       hepsini birleştirip site/data/ dosyalarını üretir
-sunucu.py           bilgisayarda çalışan site
+borsa/uret.py       hepsini birleştirir
+sunucu.py           internet sitesi (waitress)
 site/               ekranda görünen sayfa
+render.yaml         Render kurulum tarifi
 ```

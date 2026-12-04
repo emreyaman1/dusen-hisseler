@@ -13,6 +13,7 @@
   <header>
     <h1>Düşen Hisseler</h1>
     <p class="alt-baslik">Borsa İstanbul ve ABD borsalarında en çok düşenler ve olası nedenleri</p>
+    <p id="canli" class="canli" hidden><i aria-hidden="true"></i><span id="canli-metin"></span></p>
   </header>
 
   <main>
@@ -26,6 +27,9 @@
         <button type="button" data-deger="1h">1 Hafta</button>
         <button type="button" data-deger="1a">1 Ay</button>
         <button type="button" data-deger="3a">3 Ay</button>
+        <button type="button" data-deger="1y">1 Yıl</button>
+        <button type="button" data-deger="2y">2 Yıl</button>
+        <button type="button" data-deger="3y">3 Yıl</button>
       </div>
     </div>
 
@@ -37,9 +41,10 @@
         <option value="100">En büyük 100 şirket</option>
         <option value="30">En büyük 30 şirket</option>
       </select>
-      <button type="button" id="yenile" hidden>Şimdi yenile</button>
     </div>
 
+    <p id="donem-notu" class="not" hidden>Uzun dönem değişimleri hissenin kendi para birimindedir; enflasyon düşülmemiştir.
+       Bölünme ve temettü (kâr payı) hesaba katılmıştır. Listede yalnızca bugün işlem gören şirketler vardır.</p>
     <section id="ozet" class="ozet" aria-live="polite"></section>
     <div id="uyari" class="uyari" hidden></div>
     <ol id="liste" class="liste"></ol>
@@ -48,9 +53,11 @@
 
   <footer>
     <p><strong>Yatırım tavsiyesi değildir.</strong> Bu sayfa al ya da sat demez; karar ve sorumluluk size aittir.</p>
-    <p>Fiyatlar Yahoo Finance'ten gecikmeli gelir ve hata içerebilir. Görüşler yapay zekâ (Google Gemini) tarafından
-       yalnızca haber başlıklarına ve fiyat verisine bakılarak yazılır; yanlış olabilir. Karar vermeden önce kaynak
-       haberi ve şirketin resmî açıklamalarını (KAP / SEC) okuyun.</p>
+    <p>Fiyatlar Yahoo Finance'ten gelir, sayfa açıkken dakikada bir yenilenir; Borsa İstanbul fiyatları kaynağında
+       yaklaşık 15 dakika gecikmelidir ve hata içerebilir.</p>
+    <p>Görüşler yapay zekâ (Google Gemini) tarafından yalnızca haber başlıklarına ve fiyat verisine bakılarak yazılır,
+       bakılan hisseler için 2 saatte bir yenilenir; yanlış olabilir. Karar vermeden önce kaynak haberi ve şirketin
+       resmî açıklamalarını (KAP / SEC) okuyun.</p>
   </footer>
 
   <script src="uygulama.js"></script>

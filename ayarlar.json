@@ -1,7 +1,6 @@
 {
   "port": 8765,
-  "fiyat_yenileme_dakika": 5,
-  "gecmis_yenileme_dakika": 60,
+  "fiyat_yenileme_saniye": 60,
   "liste_uzunlugu": 20,
   "piyasalar": {
     "tr": { "min_gunluk_islem": 10000000 },
@@ -10,10 +9,13 @@
   "yapay_zeka": {
     "modeller": ["gemini-flash-lite-latest", "gemini-flash-latest"],
     "paket_boyutu": 10,
-    "gecerlilik_saat": 12,
+    "gecerlilik_saat": 2,
     "yeniden_sor_puan": 3.0,
     "istekler_arasi_saniye": 13,
+    "saatlik_sinir": 30,
+    "gunluk_sinir": 300,
     "haber_gun": 30,
-    "haber_sayisi": 8
+    "haber_sayisi": 8,
+    "eski_haber_sayisi": 6
   }
 }

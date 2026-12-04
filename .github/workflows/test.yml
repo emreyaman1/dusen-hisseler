@@ -28,4 +28,6 @@ jobs:
       - run: python -m unittest discover -s tests -t .
       - name: Fiyat verisi denemesi (yapay zekâsız)
         if: inputs.veri_denemesi
-        run: python -m borsa.uret --en-cok-paket 0
+        run: |
+          python -m borsa.referans --klasor "$RUNNER_TEMP/veri"
+          python -m borsa.uret --referans-klasoru "$RUNNER_TEMP/veri"

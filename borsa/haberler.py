@@ -1,7 +1,7 @@
 """Bir hisse hakkındaki güncel haber başlıklarını Google Haberler'den toplar."""
 import re
 import xml.etree.ElementTree as ET
-from datetime import timezone
+from datetime import timedelta, timezone
 from email.utils import parsedate_to_datetime
 
 import requests
@@ -15,12 +15,22 @@ _SIRKET_EKLERI = re.compile(
 )
 
 
+# Olay anlatmayan, her hisse için otomatik üretilen sayfa başlıkları.
+_KALIP_BASLIK = re.compile(
+    r"hisse (haberleri|yorumu)|teknik analiz|hedef fiyat 20\d\d|price prediction|stock price today",
+    re.IGNORECASE,
+)
+
+
 def sade_ad(ad):
     return _SIRKET_EKLERI.sub("", ad).strip(" ,.&") or ad
 
 
-def ayristir(xml):
-    """Google Haberler RSS metnini haber listesine çevirir (yeniden eskiye)."""
+def ayristir(xml, sirala=True):
+    """Google Haberler RSS metnini haber listesine çevirir (yeniden eskiye).
+
+    `sirala` kapalıysa Google'ın ilgi sırası korunur.
+    """
     haberler = []
     for oge in ET.fromstring(xml).iter("item"):
         baslik = (oge.findtext("title") or "").strip()
@@ -37,14 +47,15 @@ def ayristir(xml):
                 "baslik": baslik, "kaynak": kaynak, "baglanti": baglanti,
                 "tarih": tarih.strftime("%Y-%m-%d"),
             })
-    haberler.sort(key=lambda h: h["tarih"], reverse=True)
+    if sirala:
+        haberler.sort(key=lambda h: h["tarih"], reverse=True)
     return haberler
 
 
-def _ara(sorgu, dil, gun, oturum):
-    cevap = oturum.get(ADRES, params={"q": f"{sorgu} when:{gun}d", **dil}, timeout=20)
+def _ara(sorgu, dil, oturum, sirala=True):
+    cevap = oturum.get(ADRES, params={"q": sorgu, **dil}, timeout=20)
     cevap.raise_for_status()
-    return ayristir(cevap.content)
+    return ayristir(cevap.content, sirala)
 
 
 def hisse_haberleri(piyasa, hisse, dil, gun=30, adet=8, oturum=None):
@@ -57,7 +68,7 @@ def hisse_haberleri(piyasa, hisse, dil, gun=30, adet=8, oturum=None):
     toplam, gorulen = [], set()
     for sorgu in sorgular:
         try:
-            bulunan = _ara(sorgu, dil, gun, oturum)
+            bulunan = _ara(f"{sorgu} when:{gun}d", dil, oturum)
         except (requests.RequestException, ET.ParseError):
             continue
         for haber in bulunan:
@@ -69,3 +80,33 @@ def hisse_haberleri(piyasa, hisse, dil, gun=30, adet=8, oturum=None):
             break  # ilk sorgu yetti, ikinciye gerek yok
     toplam.sort(key=lambda h: h["tarih"], reverse=True)
     return toplam[:adet]
+
+
+def eski_haberler(piyasa, hisse, dil, bugun, adet=6, oturum=None):
+    """3 aydan eski, en çok 3 yıl geriye giden başlıklar (uzun dönemli düşüş için).
+
+    Her yıl ayrı aranır; yoksa sonuçlar yalnız son aylarda toplanır.
+    """
+    oturum = oturum or requests.Session()
+    if piyasa == "tr":
+        sorgu = f'"{hisse["kod"]}" hisse'
+    else:
+        sorgu = f'"{sade_ad(hisse["ad"])}" stock'
+    yil = timedelta(days=365)
+    sinirlar = [bugun - timedelta(days=90), bugun - yil, bugun - 2 * yil, bugun - 3 * yil]
+    secilen, gorulen = [], set()
+    for son, ilk in zip(sinirlar, sinirlar[1:]):
+        aralik = f"after:{ilk:%Y-%m-%d} before:{son:%Y-%m-%d}"
+        try:
+            bulunan = _ara(f"{sorgu} {aralik}", dil, oturum, sirala=False)
+        except (requests.RequestException, ET.ParseError):
+            continue
+        uygun = [h for h in bulunan
+                 if f"{ilk:%Y-%m-%d}" <= h["tarih"] <= f"{son:%Y-%m-%d}"
+                 and h["baslik"].casefold() not in gorulen
+                 and not _KALIP_BASLIK.search(h["baslik"])]
+        for haber in uygun[: max(adet // 3, 1)]:
+            gorulen.add(haber["baslik"].casefold())
+            secilen.append(haber)
+    secilen.sort(key=lambda h: h["tarih"], reverse=True)
+    return secilen

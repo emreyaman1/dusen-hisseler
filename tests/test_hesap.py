@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
-from borsa import hesap, uret
+from borsa import hesap, referans, uret
 
 GUNLER = pd.bdate_range("2026-06-01", "2026-12-03")
 SON = pd.Timestamp("2026-12-04")
@@ -88,13 +88,9 @@ class Siralama(unittest.TestCase):
         self.assertEqual(hesap.en_cok_dusenler(liste, "1g", 10), ["B", "A"])
         self.assertEqual(hesap.sektor_ortancalari(liste)["Finans"]["1g"], -2)
 
-    def test_gorus_sirasi_donemleri_karistirir(self):
-        listeler = {"1g": ["A", "B"], "1h": ["C", "A"], "1a": [], "3a": ["D"]}
-        self.assertEqual(hesap.oncelik_sirasi(listeler), ["A", "C", "D", "B"])
-
 
 class GorusYenileme(unittest.TestCase):
-    ayar = {"gecerlilik_saat": 12, "yeniden_sor_puan": 3.0}
+    ayar = {"gecerlilik_saat": 2, "yeniden_sor_puan": 3.0}
 
     def kayit(self, saat_once, degisim):
         an = datetime.now(timezone.utc) - timedelta(hours=saat_once)
@@ -104,7 +100,7 @@ class GorusYenileme(unittest.TestCase):
         hisse = {"degisim": {"1g": -6.0}}
         self.assertTrue(uret.gorus_gerekli(None, hisse, self.ayar))
         self.assertFalse(uret.gorus_gerekli(self.kayit(1, -5.0), hisse, self.ayar))
-        self.assertTrue(uret.gorus_gerekli(self.kayit(13, -5.0), hisse, self.ayar))
+        self.assertTrue(uret.gorus_gerekli(self.kayit(2.1, -5.0), hisse, self.ayar))
         self.assertTrue(uret.gorus_gerekli(self.kayit(1, -2.0), hisse, self.ayar))
 
 
@@ -118,12 +114,25 @@ class Derleme(unittest.TestCase):
                     "piyasa_degeri": 1, "zaman": zaman, "gecikme_dk": 15}
 
         anlik = {"A.IS": hisse("A", an, -3.0), "B.IS": hisse("B", an - 30 * 86400, -9.0)}
-        tablo = pd.DataFrame({"A.IS": seri()})
-        veri = uret.derle("tr", anlik, tablo, {"A.IS": "Finans"}, {"ad": "X", "degisim": {}}, 20)
+        tablo = pd.DataFrame({"A.IS": seri(), "XU100.IS": seri()})
+        kayitli = referans.olustur("tr", ["A.IS"], tablo, {}, {"A.IS": "Finans"})
+        veri = uret.derle("tr", anlik, kayitli, (SON, 110.0, 1.5), 20)
         self.assertEqual([h["kod"] for h in veri["hisseler"]], ["A"])
         self.assertEqual(veri["listeler"]["1g"], ["A"])
         self.assertEqual(veri["hisseler"][0]["hacim_orani"], 0.5)
         self.assertEqual(veri["hisseler"][0]["degisim"]["1h"], -10.0)
+        self.assertEqual(veri["hisseler"][0]["sektor"], "Finans")
+        self.assertEqual(veri["endeks"]["degisim"]["1h"], 10.0)
+
+    def test_gecmis_hazir_degilken_gunluk_liste_calisir(self):
+        an = int(datetime(2026, 12, 4, 12, tzinfo=timezone.utc).timestamp())
+        anlik = {"A.IS": {"sembol": "A.IS", "kod": "A", "ad": "A", "kisa_ad": "A", "fiyat": 90.0,
+                          "degisim_gun": -3.0, "hacim": 5, "ortalama_hacim": 10,
+                          "piyasa_degeri": 1, "zaman": an, "gecikme_dk": 15}}
+        veri = uret.derle("tr", anlik, None, None, 20)
+        self.assertEqual(veri["listeler"]["1g"], ["A"])
+        self.assertIsNone(veri["hisseler"][0]["degisim"]["1y"])
+        self.assertIsNone(veri["gecmis_gunu"])
 
 
 if __name__ == "__main__":

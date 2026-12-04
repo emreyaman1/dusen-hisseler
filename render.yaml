@@ -1,0 +1,21 @@
+# Render.com için kurulum tarifi (Blueprint). Adımlar README'de.
+services:
+  - type: web
+    name: dusen-hisseler
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: python sunucu.py
+    healthCheckPath: /saglik
+    autoDeployTrigger: commit  # her kayıtta (günlük geçmiş dahil) site yenilenir
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.5"
+      - key: HERKESE_ACIK  # yalnız bu bilgisayardan değil, internetten de açılsın
+        value: "1"
+      # Aşağıdaki ikisi dosyaya yazılmaz; ilk kurulumda Render ekranında sorulur.
+      - key: borsa_API_KEY
+        sync: false
+      - key: SITE_SIFRESI
+        sync: false

@@ -15,6 +15,7 @@ PIYASALAR = {
         "para": "TRY",
         "endeks": ("XU100.IS", "BIST 100"),
         "saat_dilimi": "Europe/Istanbul",
+        "gun_sonu_saati": 19,  # yerel saat; bundan sonra günün kapanışı kesindir
         # Borsa İstanbul'da günlük fiyat sınırı %10'dur. Bundan büyük bir sıçrama
         # büyük olasılıkla bedelsiz sermaye artırımı / bölünme ya da veri hatasıdır.
         "gunluk_limit": 10.5,
@@ -25,6 +26,7 @@ PIYASALAR = {
         "para": "USD",
         "endeks": ("^GSPC", "S&P 500"),
         "saat_dilimi": "America/New_York",
+        "gun_sonu_saati": 17,
         "gunluk_limit": None,
         "haber": {"hl": "en-US", "gl": "US", "ceid": "US:en"},
     },
@@ -125,11 +127,11 @@ def sektor_haritasi(piyasa, ayar):
     return harita
 
 
-def _indir(semboller):
+def _indir(semboller, **aralik):
     """(kapanış tablosu, {sembol: [(gün, bölünme oranı)]})"""
     tablo = _dene(lambda: yf.download(
-        semboller, period="6mo", interval="1d", auto_adjust=True, actions=True,
-        threads=True, progress=False, multi_level_index=True,
+        semboller, interval="1d", auto_adjust=True, actions=True,
+        threads=True, progress=False, multi_level_index=True, **aralik,
     ))
     if tablo is None or tablo.empty:
         return pd.DataFrame(), {}
@@ -144,20 +146,30 @@ def _indir(semboller):
     return kapanis, bolunmeler
 
 
-def gecmis(semboller, parca=200):
-    """Son 6 ayın günlük kapanışları (bölünme ve temettüye göre düzeltilmiş).
+def gecmis(semboller, baslangic, parca=100):
+    """`baslangic` gününden bugüne günlük kapanışlar (bölünme ve temettüye göre düzeltilmiş).
 
     Kapanış tablosunda satırlar gün, sütunlar semboldür. İlk seferde
     gelmeyenler bir kez daha istenir. İkinci değer bölünme kayıtlarıdır.
     """
     semboller = list(semboller)
-    sonuclar = [_indir(semboller[i:i + parca]) for i in range(0, len(semboller), parca)]
+    sonuclar = [_indir(semboller[i:i + parca], start=baslangic)
+                for i in range(0, len(semboller), parca)]
     eksik = set(semboller) - {s for kapanis, _ in sonuclar for s in kapanis.columns}
     if eksik and len(eksik) < len(semboller):
         time.sleep(3)
-        sonuclar.append(_indir(sorted(eksik)))
+        sonuclar.append(_indir(sorted(eksik), start=baslangic))
     parcalar = [kapanis for kapanis, _ in sonuclar if not kapanis.empty]
     if not parcalar:
         raise RuntimeError("Yahoo'dan geçmiş fiyat gelmedi")
     bolunmeler = {s: v for _, b in sonuclar for s, v in b.items()}
     return pd.concat(parcalar, axis=1).sort_index(), bolunmeler
+
+
+def endeks_anlik(piyasa):
+    """Piyasa endeksinin son değeri: (gün, değer, günlük yüzde değişim)."""
+    sembol = PIYASALAR[piyasa]["endeks"][0]
+    # download() yerine: geçmiş indirilirken aynı anda güvenle çağrılabilsin.
+    seri = _dene(lambda: yf.Ticker(sembol).history(period="5d", interval="1d"))["Close"].dropna()
+    gun = pd.Timestamp(seri.index[-1]).tz_localize(None).normalize()
+    return gun, float(seri.iloc[-1]), float((seri.iloc[-1] / seri.iloc[-2] - 1) * 100)

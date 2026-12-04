@@ -48,7 +48,11 @@ header, main, footer {
 }
 
 h1 { margin: 24px 0 0; font-size: 28px; }
-.alt-baslik { margin: 2px 0 20px; color: var(--yazi-soluk); }
+.alt-baslik { margin: 2px 0 10px; color: var(--yazi-soluk); }
+.canli { display: flex; align-items: baseline; gap: 8px; margin: 0 0 14px; color: var(--yazi-soluk); font-size: 13px; }
+.canli i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--yazi-soluk); }
+.canli.acik i { background: var(--yukselis-cizgi); }
+.not { margin: 0 0 10px; color: var(--yazi-soluk); font-size: 13px; }
 [hidden] { display: none !important; }
 
 .ust-secim, .suzgecler {
@@ -81,9 +85,10 @@ button {
 }
 
 button:disabled { cursor: progress; opacity: 0.6; }
+.dugme-grubu { flex-wrap: wrap; }
 .dugme-grubu button[aria-pressed="true"] { background: var(--vurgu); color: var(--vurgu-yazi); font-weight: 600; }
 
-input, select, #yenile, .sor {
+input, select, .sor {
   background: var(--yuzey);
   border: 1px solid var(--cizgi);
   border-radius: 8px;
@@ -181,7 +186,8 @@ footer { color: var(--yazi-soluk); font-size: 13px; padding-top: 10px; padding-b
   .gorus { border-left: 0; border-top: 1px solid var(--cizgi); }
   .dugme-grubu { width: 100%; }
   .dugme-grubu button { flex: 1; padding: 6px 4px; }
-  .suzgecler select, #yenile { flex: 1 1 40%; }
+  #donemler { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .suzgecler select { flex: 1 1 40%; }
   .ozet { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kutu:last-child { grid-column: 1 / -1; }
 }
