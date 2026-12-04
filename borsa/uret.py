@@ -120,7 +120,8 @@ class Uretici:
     def veri_guncelle(self, piyasa):
         bilgi = piyasalar.PIYASALAR[piyasa]
         anlik = piyasalar.anlik_liste(piyasa, self.ayarlar["piyasalar"][piyasa])
-        tablo, bolunmeler = self._gecmis_al(piyasa, sorted(anlik))
+        # Endeks de istenir: Yahoo bir günü hisselerde atlasa bile işlem günü takvimi eksilmez.
+        tablo, bolunmeler = self._gecmis_al(piyasa, sorted(anlik) + [bilgi["endeks"][0]])
         sektor = self._sektorler(piyasa)
         veri = derle(piyasa, anlik, tablo, sektor, self._endeks(piyasa),
                      self.ayarlar["liste_uzunlugu"], bolunmeler)
