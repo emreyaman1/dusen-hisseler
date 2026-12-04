@@ -374,7 +374,9 @@ async function dongu() {
     } while (yineIste);
   } finally {
     calisiyor = false;
-    zamanlayici = setTimeout(dongu, DENETIM_SANIYE * 1000);
+    // Veri alınamadıysa (zayıf bağlantı) bir dakika beklenmez.
+    const acele = durum.baglanti || !durum.veri[durum.piyasa]?.hazir;
+    zamanlayici = setTimeout(dongu, (acele ? 10 : DENETIM_SANIYE) * 1000);
   }
 }
 
