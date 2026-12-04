@@ -271,7 +271,8 @@ class Analist:
                     raise YzHatasi(self.hata)
                 self.hata = f"Gemini şu an meşgul (hata {cevap.status_code}); birazdan yeniden denenecek."
             else:
-                self.kapali[model] = self.saat() + 60
+                # Üç denemede de olmadıysa sonraki paketlerde aynı beklemeye girilmesin.
+                self.kapali[model] = self.saat() + 10 * 60
         raise YzHatasi(self.hata or "Gemini'den görüş alınamadı.")
 
     def _istek(self, model, istem):
