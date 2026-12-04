@@ -1,0 +1,31 @@
+name: Testler
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      veri_denemesi:
+        description: "GitHub sunucusundan fiyat verisi de denensin mi?"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -t .
+      - name: Fiyat verisi denemesi (yapay zekâsız)
+        if: inputs.veri_denemesi
+        run: python -m borsa.uret --en-cok-paket 0

@@ -1,0 +1,5 @@
+__pycache__/
+.venv/
+onbellek/
+site/data/
+.env
