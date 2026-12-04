@@ -112,6 +112,9 @@ class SahteAnalist:
     def hazir(self):
         return True
 
+    def acik(self, model):
+        return True
+
     def sor(self, istem):
         self.istemler.append(istem)
         return [{"kod": "AAA", "ozet": "Özet.", "nedenler": [], "dayanak": "haber", "guven": "orta",
@@ -130,6 +133,8 @@ class GorusAkisi(unittest.TestCase):
                                     yaz=lambda m: None, saat=lambda: self.an)
         haber = lambda b: {"baslik": b, "kaynak": "k", "baglanti": "https://x.test", "tarih": "2026-01-01"}
         self.uretici._haber_topla = lambda piyasa, h: ([haber("yeni")], [haber("eski")])
+        self.uretici._rakam_al = lambda piyasa, kod: {}
+        self.uretici._genel_haber = lambda piyasa: []
         hisse = {"kod": "AAA", "ad": "A", "sektor": "Finans", "fiyat": 1.0, "hacim_orani": 1,
                  "degisim": {"1g": -5.0, "1y": -40.0}, "supheli": []}
         self.uretici.veri["us"] = {"hisseler": [hisse], "sektor_ortancalari": {},

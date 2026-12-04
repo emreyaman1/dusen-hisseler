@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from . import dosya, gemini, haberler, hesap, piyasalar, referans
+from . import dosya, gemini, haberler, hesap, piyasalar, referans, temel
 
 
 def simdi_iso():
@@ -33,17 +33,22 @@ def eksik_is_gunu(son_gun, gun):
     return max(int(np.busday_count(ilk.date(), pd.Timestamp(gun).date())), 0)
 
 
-def gorus_gerekli(kayit, hisse, ayar, simdi=None):
-    """Bu hisse için yeni görüş istenmeli mi?"""
-    if not kayit:
-        return True
-    simdi = simdi or datetime.now(timezone.utc)
-    yas = (simdi - datetime.fromisoformat(kayit["zaman"])).total_seconds() / 3600
-    if yas >= ayar["gecerlilik_saat"]:
+def gorus_gerekli(kayit, hisse, ayar, simdi=None, ana_model_acik=True):
+    """Bu hisse için yeni görüş istenmeli mi?
+
+    En zeki (ilk sıradaki) modelin yazdığı görüş, o modelin hakkı dolmuşken daha
+    uzun süre tutulur; üzerine daha zayıf bir modelin görüşü yazılmasın.
+    """
+    if not kayit or "puan" not in kayit:
         return True
     eski, yeni = kayit.get("degisim_1g"), hisse["degisim"].get("1g")
     # Fiyat görüş alındıktan sonra belirgin biçimde daha da düştüyse yenile.
-    return eski is not None and yeni is not None and eski - yeni >= ayar["yeniden_sor_puan"]
+    if eski is not None and yeni is not None and eski - yeni >= ayar["yeniden_sor_puan"]:
+        return True
+    simdi = simdi or datetime.now(timezone.utc)
+    yas = (simdi - datetime.fromisoformat(kayit["zaman"])).total_seconds() / 3600
+    korunan = not ana_model_acik and kayit.get("model") == ayar["modeller"][0]
+    return yas >= ayar["ana_model_koruma_saat" if korunan else "gecerlilik_saat"]
 
 
 class Uretici:
@@ -54,7 +59,8 @@ class Uretici:
         self.referans_klasoru = Path(referans_klasoru)
         self.onbellek = Path(onbellek)
         self.analist = analist or gemini.Analist(
-            gemini.anahtar_bul(), self.yz["modeller"], self.yz["istekler_arasi_saniye"], yaz=yaz)
+            gemini.anahtar_bul(), self.yz["modeller"], self.yz["istekler_arasi_saniye"], yaz=yaz,
+            dusunme=self.yz["dusunme"])
         self.gunluk = yaz
         self.saat = saat
         self.kilit = threading.RLock()     # veri ve görüşler
@@ -67,6 +73,8 @@ class Uretici:
                          for p in piyasalar.PIYASALAR}
         self._denendi = {}
         self._eski_haber = {}    # (piyasa, kod) -> (an, başlıklar); eski haber sık değişmez
+        self._rakam = {}         # (piyasa, kod) -> (an, şirket rakamları)
+        self._piyasa_haber = {}  # piyasa -> (an, genel başlıklar)
         self.istekler = deque()  # son 24 saatte Gemini'ye giden paketlerin zamanları
 
     # ---------- geçmiş ----------
@@ -136,12 +144,17 @@ class Uretici:
             return []
         hisseler = {h["kod"]: h for h in veri["hisseler"]}
         simdi = self.saat()
+        ana_acik = self.ana_model_acik()
         return [
             kod for kod in kodlar
             if kod in hisseler
-            and gorus_gerekli(self.gorusler[piyasa].get(kod), hisseler[kod], self.yz)
+            and gorus_gerekli(self.gorusler[piyasa].get(kod), hisseler[kod], self.yz,
+                              ana_model_acik=ana_acik)
             and simdi - self._denendi.get((piyasa, kod), -1e9) > 30 * 60
         ]
+
+    def ana_model_acik(self):
+        return self.analist.acik(self.yz["modeller"][0])
 
     def _haber_topla(self, piyasa, hisse):
         """(son haberler, 3 aydan eski haberler)"""
@@ -162,6 +175,23 @@ class Uretici:
             eski = [n for n in eski if n["baslik"].casefold() not in gorulen]
         return yakin, eski
 
+    def _rakam_al(self, piyasa, kod):
+        an, kayit = self._rakam.get((piyasa, kod), (None, {}))
+        if an is None or self.saat() - an > 24 * 3600:
+            sembol = f"{kod}.IS" if piyasa == "tr" else kod
+            yeni = temel.rakamlar(sembol)
+            if yeni:
+                self._rakam[piyasa, kod] = (self.saat(), yeni)
+                kayit = yeni
+        return kayit
+
+    def _genel_haber(self, piyasa):
+        an, liste = self._piyasa_haber.get(piyasa, (None, []))
+        if an is None or self.saat() - an > 3600:
+            liste = haberler.piyasa_haberleri(piyasa, piyasalar.PIYASALAR[piyasa]["haber"])
+            self._piyasa_haber[piyasa] = (self.saat(), liste)
+        return [f'- [{n["tarih"]}] {n["baslik"]} ({n["kaynak"]})' for n in liste]
+
     def gorus_al(self, piyasa, kodlar):
         """Verilen hisseler için haber toplar, Gemini'ye sorar, sonucu kaydeder."""
         bilgi = piyasalar.PIYASALAR[piyasa]
@@ -175,6 +205,8 @@ class Uretici:
         with ThreadPoolExecutor(max_workers=5) as havuz:
             bulunan = dict(zip((h["kod"] for h in secilen),
                                havuz.map(lambda h: self._haber_topla(piyasa, h), secilen)))
+            rakamlar = dict(zip((h["kod"] for h in secilen),
+                                havuz.map(lambda h: self._rakam_al(piyasa, h["kod"]), secilen)))
 
         def numarali(liste, ilk):
             return [f'{i}. [{n["tarih"]}] {n["baslik"]} ({n["kaynak"]})'
@@ -189,18 +221,21 @@ class Uretici:
                 "sektor_tipik_degisim": gemini.donemleri_adlandir(
                     veri["sektor_ortancalari"].get(h["sektor"], {})),
                 "hacim_ortalamaya_orani": h["hacim_orani"],
+                "sirket_rakamlari": rakamlar[h["kod"]] or "alınamadı",
                 "verisi_supheli_donemler": [gemini.DONEM_ADLARI[d] for d in h["supheli"]],
                 "haberler": numarali(yakin, 1),
                 "eski_haberler": numarali(eski, len(yakin) + 1),
             })
-        istem = gemini.istem_yaz(bilgi["ad"], veri["endeks"], girdi, f"{bugun(piyasa):%Y-%m-%d}")
+        istem = gemini.istem_yaz(bilgi["ad"], veri["endeks"], girdi, f"{bugun(piyasa):%Y-%m-%d}",
+                                 self._genel_haber(piyasa))
 
         with self.yz_kilidi:
             self.istekler.append(self.saat())
             cevap, model = self.analist.sor(istem)
         sonuc = gemini.sonucu_dogrula(
             cevap, {k: len(y) for k, (y, e) in bulunan.items()},
-            {k: len(y) + len(e) for k, (y, e) in bulunan.items()})
+            {k: len(y) + len(e) for k, (y, e) in bulunan.items()},
+            {k for k, r in rakamlar.items() if r})
 
         with self.kilit:
             for kod, gorus in sonuc.items():
@@ -209,7 +244,7 @@ class Uretici:
                 numaralar = gorus.pop("haberler")
                 uzun_numaralar = gorus.pop("uzun_haberler")
                 self.gorusler[piyasa][kod] = {
-                    **gorus, "model": model, "zaman": simdi_iso(),
+                    **gorus, "model": model, "zaman": simdi_iso(), "rakamlar": rakamlar[kod],
                     "degisim_1g": hisseler[kod]["degisim"].get("1g"),
                     "haberler": [tumu[n - 1] for n in numaralar],
                     "uzun_haberler": [tumu[n - 1] for n in uzun_numaralar],
@@ -268,6 +303,7 @@ class Uretici:
             "denendi": [[*k, an] for k, an in self._denendi.items() if simdi - an < 30 * 60],
             "eski_haber": [[*k, an, liste] for k, (an, liste) in self._eski_haber.items()
                            if simdi - an < 24 * 3600],
+            "rakam": [[*k, an, r] for k, (an, r) in self._rakam.items() if simdi - an < 24 * 3600],
             "kapali": {m: an for m, an in self.analist.kapali.items()
                        if simdi < an < float("inf")},
         }
@@ -276,6 +312,7 @@ class Uretici:
         self.istekler = deque(durum.get("istekler", []))
         self._denendi = {(p, k): an for p, k, an in durum.get("denendi", [])}
         self._eski_haber = {(p, k): (an, liste) for p, k, an, liste in durum.get("eski_haber", [])}
+        self._rakam = {(p, k): (an, r) for p, k, an, r in durum.get("rakam", [])}
         self.analist.kapali.update(durum.get("kapali", {}))
 
 

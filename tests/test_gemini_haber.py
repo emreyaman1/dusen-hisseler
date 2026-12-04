@@ -4,7 +4,7 @@ from datetime import date
 
 import requests
 
-from borsa import gemini, haberler
+from borsa import dosya, gemini, haberler, temel, uret
 
 RSS = """<?xml version="1.0"?><rss><channel>
 <item><title>Eski haber - Gazete</title><link>https://ornek.test/1</link>
@@ -53,6 +53,59 @@ class Dogrulama(unittest.TestCase):
                          ([1], [3, 4], "orta"))
         bos = gemini.sonucu_dogrula([self.kayit(uzun_haberler=[1])], {"A": 2}, {"A": 4})["A"]
         self.assertEqual((bos["uzun_vade"], bos["uzun_haberler"], bos["uzun_guven"]), ("", [], "dusuk"))
+
+
+class Puan(unittest.TestCase):
+    def puan(self, deger, artilar=("a",), rakamli=("A",), haber=2):
+        kayit = {"kod": "A", "ozet": "Açıklama.", "puan": deger, "artilar": list(artilar), "eksiler": ["e"]}
+        return gemini.sonucu_dogrula([kayit], {"A": haber}, rakamli=set(rakamli))["A"]["puan"]
+
+    def test_gecerli_puan(self):
+        self.assertEqual(self.puan(9), 9)
+        self.assertEqual(self.puan(0, artilar=()), 0)
+
+    def test_gecersiz_puan_yok_sayilir(self):
+        for deger in (11, -1, 7.5, "8", None, True):
+            self.assertIsNone(self.puan(deger), deger)
+
+    def test_dayanagi_zayif_puan_tavana_cekilir(self):
+        self.assertEqual(self.puan(9, rakamli=()), 5)           # şirket rakamı yok
+        self.assertEqual(self.puan(9, rakamli=(), haber=0), 4)  # haber de yok
+        self.assertEqual(self.puan(9, artilar=()), 6)           # neden alınacağı söylenmemiş
+
+    def test_zeki_modelin_gorusu_hakki_dolmusken_korunur(self):
+        ayar = dosya.ayarlari_oku()["yapay_zeka"]
+        simdi = uret.datetime(2026, 12, 5, 12, tzinfo=uret.timezone.utc)
+        kayit = {"puan": 5, "model": ayar["modeller"][0], "zaman": "2026-12-05T06:00:00+00:00",
+                 "degisim_1g": -2.0}
+        hisse = {"degisim": {"1g": -2.0}}
+        self.assertTrue(uret.gorus_gerekli(kayit, hisse, ayar, simdi, ana_model_acik=True))
+        self.assertFalse(uret.gorus_gerekli(kayit, hisse, ayar, simdi, ana_model_acik=False))
+        yedek = {**kayit, "model": ayar["modeller"][-1]}
+        self.assertTrue(uret.gorus_gerekli(yedek, hisse, ayar, simdi, ana_model_acik=False))
+        self.assertTrue(uret.gorus_gerekli(kayit, {"degisim": {"1g": -9.0}}, ayar, simdi, ana_model_acik=False))
+        eski_bicim = {k: v for k, v in kayit.items() if k != "puan"}
+        self.assertTrue(uret.gorus_gerekli(eski_bicim, hisse, ayar, simdi, ana_model_acik=False))
+
+
+class SirketRakamlari(unittest.TestCase):
+    BILGI = {"currency": "TRY", "financialCurrency": "TRY", "trailingPE": 5.25, "priceToBook": 0.8,
+             "profitMargins": 0.123, "freeCashflow": 353249984, "numberOfAnalystOpinions": 2,
+             "targetMeanPrice": 40.0, "dividendYield": 0.0}
+
+    def test_okunur_bicim(self):
+        r = temel.duzenle(self.BILGI)
+        self.assertEqual(r["Fiyat/kazanç (F/K)"], "5,2")
+        self.assertEqual(r["Net kâr marjı"], "%12,3")
+        self.assertEqual(r["Serbest nakit akışı"], "353,2 milyon TRY")
+        self.assertNotIn("Analistlerin ortalama hedef fiyatı", r)  # 3'ten az analist
+        self.assertNotIn("Temettü verimi", r)
+
+    def test_para_birimi_karisiksa_yaniltici_oran_atilir(self):
+        r = temel.duzenle({**self.BILGI, "financialCurrency": "USD"})
+        self.assertNotIn("Fiyat/kazanç (F/K)", r)
+        self.assertNotIn("Piyasa değeri/defter değeri (PD/DD)", r)
+        self.assertEqual(r["Serbest nakit akışı"], "353,2 milyon USD")
 
 
 class EskiHaberler(unittest.TestCase):
@@ -133,6 +186,17 @@ class Analist(unittest.TestCase):
             analist.sor("soru")
         self.assertNotIn("gizli-deger", str(yakalanan.exception))
         self.assertFalse(analist.hazir())
+
+    def test_dusunme_duzeyi_yalniz_isaretli_modele_gider(self):
+        oturum = Oturum(Cevap(429), basarili([]))
+        analist = gemini.Analist("k", ["birinci", "ikinci"], 0, oturum, uyu=lambda s: None,
+                                 dusunme={"birinci": "high"})
+        analist.sor("soru")
+        ayarlar = [i[1]["json"]["generationConfig"] for i in oturum.istekler]
+        self.assertEqual(ayarlar[0]["thinkingConfig"], {"thinkingLevel": "high"})
+        self.assertNotIn("thinkingConfig", ayarlar[1])
+        self.assertFalse(analist.acik("birinci"))
+        self.assertTrue(analist.acik("ikinci"))
 
     def test_anahtar_yoksa(self):
         analist = gemini.Analist(None, ["birinci"])

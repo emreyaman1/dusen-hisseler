@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from borsa import dosya, gemini, hesap, piyasalar, referans, uret, yayin
+from borsa import dosya, gemini, haberler, hesap, piyasalar, referans, temel, uret, yayin
 
 ANAHTAR = "gizli-deneme-anahtari"
 
@@ -33,22 +33,31 @@ class SahteAnalist(gemini.Analist):
         kodlar = re.findall(r'"kod": "(\w+)"', istem)
         return [{"kod": k, "ozet": "Özet.", "nedenler": [], "dayanak": "piyasa", "guven": "dusuk",
                  "haberler": [], "dikkat": "d", "uzun_vade": "", "uzun_guven": "dusuk",
-                 "uzun_haberler": []} for k in kodlar], "model-x"
+                 "uzun_haberler": [], "puan": 8, "puan_gerekcesi": "g", "artilar": ["a"],
+                 "eksiler": ["e"]} for k in kodlar], "model-x"
 
 
 class Sira(unittest.TestCase):
     def veri(self):
         listeler = {d: [] for d in hesap.DONEMLER}
         listeler.update({"1g": ["A", "B"], "1h": ["C", "A"], "1a": ["D", "E"]})
-        return {"listeler": listeler}
+        return {"listeler": listeler, "hisseler": []}
 
     def test_once_bir_gunluk_liste_sonra_digerlerinin_basi(self):
         self.assertEqual(yayin.listedekiler(self.veri()), ["A", "B", "C", "D", "E"])
 
-    def test_gorusu_olmayan_once_sonra_en_eski(self):
-        gorusler = {"A": {"zaman": "2026-12-05T10:00:00+00:00"},
-                    "C": {"zaman": "2026-12-05T08:00:00+00:00"}}
-        self.assertEqual(yayin.gorus_sirasi(self.veri(), gorusler), ["B", "D", "E", "C", "A"])
+    def test_puansiz_sonra_yedek_modelin_sonra_en_eski(self):
+        def gorus(saat, model):
+            return {"zaman": f"2026-12-05T{saat}:00:00+00:00", "model": model, "puan": 5}
+
+        gorusler = {"A": gorus("10", "yedek"), "C": gorus("08", "ana"), "B": gorus("09", "ana"),
+                    "E": {"zaman": "2026-12-05T07:00:00+00:00", "model": "yedek"}}  # eski biçim
+        self.assertEqual(yayin.gorus_sirasi(self.veri(), gorusler, "ana"), ["D", "E", "A", "C", "B"])
+
+    def test_buyuk_sirketlerin_dusenleri_de_puanlanir(self):
+        veri = self.veri()
+        veri["hisseler"] = [{"kod": "DEV", "degisim": dict.fromkeys(hesap.DONEMLER, -3.0), "supheli": []}]
+        self.assertIn("DEV", yayin.listedekiler(veri))
 
 
 class YayinTuru(unittest.TestCase):
@@ -63,6 +72,8 @@ class YayinTuru(unittest.TestCase):
             mock.patch.object(piyasalar, "endeks_anlik", side_effect=OSError("yok")),
             mock.patch.object(referans, "hazirla", side_effect=RuntimeError("geçmiş yok")),
             mock.patch.object(uret.Uretici, "_haber_topla", lambda s, p, h: ([haber("y")], [])),
+            mock.patch.object(haberler, "piyasa_haberleri", lambda *a, **k: [haber("genel")]),
+            mock.patch.object(temel, "rakamlar", lambda sembol: {"Fiyat/kazanç (F/K)": "5,0"}),
         ]
         for yama in yamalar:
             yama.start()
@@ -85,6 +96,10 @@ class YayinTuru(unittest.TestCase):
         self.assertEqual(veri["listeler"]["1g"], ["AAA", "BBB"])
         self.assertEqual(sorted(veri["gorusler"]), ["AAA", "BBB"])
         self.assertEqual(veri["yz"]["bekleyen"], 0)
+        self.assertEqual(veri["yz"]["puanlanacak"], ["AAA", "BBB"])
+        self.assertEqual(veri["gorusler"]["AAA"]["puan"], 8)
+        self.assertEqual(veri["gorusler"]["AAA"]["rakamlar"], {"Fiyat/kazanç (F/K)": "5,0"})
+        self.assertIn("genel", uretici.analist.istemler[0])
         self.assertEqual(self.oku("grafik_us.json")["surum"], "")
         self.assertEqual(len(uretici.analist.istemler), 2)  # borsa başına bir paket
 

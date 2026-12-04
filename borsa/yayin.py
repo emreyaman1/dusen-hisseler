@@ -22,28 +22,44 @@ SITE = dosya.KOK / "site"
 SAYFALAR = ("index.html", "stil.css", "uygulama.js")
 GORUS_SAKLAMA = timedelta(days=3)  # listeden çıkan hissenin görüşü sonsuza dek tutulmaz
 ESKI_VERI = "Fiyat verisi son denemede alınamadı; eldeki son veri gösteriliyor."
+BUYUK_SIRKET, BUYUK_DONEMLER, BUYUK_ADET = 100, ("1a", "3a", "1y"), 10
 
 
 def yaz(mesaj):
     print(f"{datetime.now(timezone.utc):%H:%M:%S} {mesaj}", flush=True)
 
 
-def listedekiler(veri):
-    """Düşenler listelerindeki hisseler, görüş alınma sırasıyla.
+def buyuk_dusenler(veri):
+    """En büyük şirketler içinde en çok düşenler.
 
-    Sayfa açılınca görünen 1 günlük liste önce gelir; sonra diğer dönemlerin
-    birincileri, ikincileri... Böylece kota az kalsa da her listenin başı dolar.
+    Genel listeleri çoğunlukla küçük ve oynak hisseler doldurur; "çok düşmüş ama
+    almaya değer" aday ararken büyük şirketler de puanlanır.
+    """
+    buyukler = veri["hisseler"][:BUYUK_SIRKET]  # piyasa değerine göre sıralı gelir
+    return [hesap.en_cok_dusenler(buyukler, d, BUYUK_ADET) for d in BUYUK_DONEMLER]
+
+
+def listedekiler(veri):
+    """Puanlanacak hisseler, görüş alınma sırasıyla.
+
+    Sayfa açılınca görünen 1 günlük liste önce gelir; sonra büyük şirketlerin ve
+    diğer dönemlerin birincileri, ikincileri... Kota az kalsa da her listenin başı dolar.
     """
     kodlar = list(veri["listeler"]["1g"])
-    diger = [veri["listeler"][d] for d in hesap.DONEMLER if d != "1g"]
+    diger = buyuk_dusenler(veri) + [veri["listeler"][d] for d in hesap.DONEMLER if d != "1g"]
     for sira in range(max(map(len, diger), default=0)):
         kodlar += [liste[sira] for liste in diger if sira < len(liste)]
     return list(dict.fromkeys(kodlar))
 
 
-def gorus_sirasi(veri, gorusler):
-    """Hiç görüşü olmayanlar önce, sonra görüşü en eski olanlar."""
-    return sorted(listedekiler(veri), key=lambda k: gorusler.get(k, {}).get("zaman", ""))
+def gorus_sirasi(veri, gorusler, ana_model):
+    """Puanı olmayanlar, sonra yedek modelin yazdıkları, sonra en eskiler."""
+    def anahtar(kod):
+        g = gorusler.get(kod)
+        if not g or "puan" not in g:
+            return (False,)
+        return (True, g.get("model") == ana_model, g["zaman"])
+    return sorted(listedekiler(veri), key=anahtar)
 
 
 def gorusleri_al(uretici, en_cok_paket, sure_dk, saat=time.monotonic):
@@ -56,7 +72,8 @@ def gorusleri_al(uretici, en_cok_paket, sure_dk, saat=time.monotonic):
             if (paket >= en_cok_paket or saat() >= bitis
                     or not uretici.analist.hazir() or not uretici.kota_var()):
                 break
-            sira = gorus_sirasi(uretici.veri[piyasa], uretici.gorusler[piyasa])
+            sira = gorus_sirasi(uretici.veri[piyasa], uretici.gorusler[piyasa],
+                                uretici.yz["modeller"][0])
             if not uretici.bekleyenler(piyasa, sira):
                 continue
             paket += 1
@@ -89,7 +106,9 @@ def piyasa_yaz(uretici, piyasa, hedef):
     saklanan = uretici.onbellek / f"son_{piyasa}.json"
     veri = uretici.cikti(piyasa)
     if veri:
-        veri["yz"]["bekleyen"] = sum(k not in veri["gorusler"] for k in listedekiler(veri))
+        puanlanacak = listedekiler(veri)
+        veri["yz"].update(bekleyen=sum(k not in veri["gorusler"] for k in puanlanacak),
+                          puanlanacak=puanlanacak)
         veri.update(hazir=True, hata=None)
         dosya.json_yaz(saklanan, veri)
     else:
@@ -136,7 +155,7 @@ def uretici_kur(ayarlar, onbellek):
     yz = ayarlar["yapay_zeka"]
     # Bekleme süreleri çalışmalar arasında saklandığı için takvim saati kullanılır.
     analist = gemini.Analist(gemini.anahtar_bul(), yz["modeller"], yz["istekler_arasi_saniye"],
-                             saat=time.time, yaz=yaz)
+                             saat=time.time, yaz=yaz, dusunme=yz["dusunme"])
     return uret.Uretici(ayarlar, onbellek=onbellek, analist=analist, yaz=yaz, saat=time.time)
 
 

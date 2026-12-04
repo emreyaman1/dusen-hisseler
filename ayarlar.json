@@ -1,20 +1,22 @@
 {
   "liste_uzunlugu": 20,
-  "yayin": { "tur_basina_paket": 6, "sure_siniri_dk": 12 },
+  "yayin": { "tur_basina_paket": 6, "sure_siniri_dk": 6 },
   "piyasalar": {
     "tr": { "min_gunluk_islem": 10000000 },
     "us": { "min_piyasa_degeri": 10000000000, "min_gunluk_islem": 5000000 }
   },
   "yapay_zeka": {
-    "modeller": ["gemini-flash-lite-latest", "gemini-flash-latest"],
-    "paket_boyutu": 10,
+    "modeller": ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-flash-lite-latest"],
+    "dusunme": { "gemini-4-hydrogen": "high" },
+    "paket_boyutu": 12,
     "gecerlilik_saat": 2,
+    "ana_model_koruma_saat": 24,
     "yeniden_sor_puan": 3.0,
     "istekler_arasi_saniye": 13,
     "saatlik_sinir": 30,
     "gunluk_sinir": 300,
     "haber_gun": 30,
-    "haber_sayisi": 8,
+    "haber_sayisi": 12,
     "eski_haber_sayisi": 6
   }
 }

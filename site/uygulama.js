@@ -12,11 +12,14 @@ const KAPALI_DAKIKA = 45; // güncelleme sırasında son işlem bundan eskiyse b
 // Liste borsa açıkken yaklaşık 10 dakikada, kapalıyken saatte bir güncellenir.
 const GECIKTI_DAKIKA = { acik: 40, kapali: 180 };
 const DENETIM_SANIYE = 60; // yeni güncelleme var mı diye bakma aralığı
+// düğme grubu -> değiştirdiği seçim
+const GRUPLAR = [["piyasalar", "piyasa"], ["donemler", "donem"], ["siralamalar", "siralama"], ["gorunumler", "gorunum"]];
 
 const durum = {
-  piyasa: "tr", donem: "1g", sektor: "", boyut: "", arama: "",
+  piyasa: "tr", donem: "1g", siralama: "dusus", gorunum: "kart", adet: "20",
+  sektor: "", boyut: "", arama: "",
   veri: {}, imza: {}, grafik: {}, baglanti: "", cizilecek: false,
-  acik: new Set(),
+  acik: new Set(), satir: "",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -132,7 +135,38 @@ function bolum(baslik, ...icerik) {
   return el("div", {}, el("h4", {}, baslik), ...icerik);
 }
 
-const listede = (veri, kod) => Object.values(veri.listeler).some((liste) => liste.includes(kod));
+/* ---------- alım puanı ---------- */
+
+const puanlanacak = (veri, kod) => Boolean(veri.yz.puanlanacak?.includes(kod));
+const puani = (veri, hisse) => veri.gorusler[hisse.kod]?.puan ?? null;
+
+function puanSozu(p) {
+  if (p >= 8) return "Yapay zekâya göre almak mantıklı görünüyor";
+  if (p >= 6) return "Yapay zekâya göre düşünülebilir, soru işaretleri var";
+  if (p === 5) return "Yapay zekâ kararsız";
+  if (p >= 3) return "Yapay zekâya göre riskli";
+  return "Yapay zekâya göre almak mantıklı görünmüyor";
+}
+
+function rozet(p) {
+  if (p === null) return el("span", { class: "puan puan-yok" }, "puan yok");
+  const sinif = p >= 7 ? "yuksek" : p >= 4 ? "orta" : "dusuk";
+  return el("span", { class: `puan puan-${sinif}`, title: `Alım puanı 10 üzerinden ${p}` }, `${p}/10`);
+}
+
+function maddeler(sinif, baslik, liste) {
+  if (!liste?.length) return null;
+  return el("div", { class: sinif }, el("h4", {}, baslik), el("ul", {}, ...liste.map((n) => el("li", {}, n))));
+}
+
+function rakamListesi(rakamlar) {
+  const satirlar = Object.entries(rakamlar || {});
+  if (!satirlar.length) return bolum("Şirket rakamları", el("p", { class: "soluk" }, "Bu hisse için şirket rakamı alınamadı."));
+  return bolum("Şirket rakamları (Yahoo Finance; hatalı olabilir)",
+    el("dl", { class: "rakamlar" }, ...satirlar.flatMap(([ad, deger]) => [el("dt", {}, ad), el("dd", {}, deger)])));
+}
+
+/* ---------- görüş kutusu ---------- */
 
 function gorusKutusu(hisse, veri) {
   const g = veri.gorusler[hisse.kod];
@@ -140,20 +174,26 @@ function gorusKutusu(hisse, veri) {
   if (!g) {
     const neden = !veri.yz.anahtar_var
       ? "Yapay zekâ görüşleri henüz açık değil."
-      : listede(veri, hisse.kod)
-        ? "Yapay zekâ görüşü sırada; sonraki güncellemelerde burada görünecek."
-        : "Görüş yalnız düşenler listelerindeki hisseler için yazılır.";
+      : puanlanacak(veri, hisse.kod)
+        ? "Puan ve görüş sırada; sonraki güncellemelerde burada görünecek."
+        : "Puan ve görüş yalnız her dönemin en çok düşen 20 hissesi ile büyük şirketlerin en çok düşenleri için yazılır.";
     return el("div", { class: "gorus" },
       el("div", { class: "etiketler" }, el("span", { class: "etiket-baslik" }, "Yapay zekâ görüşü")),
       el("p", { class: "soluk" }, neden));
   }
   const uzunDonem = durum.donem in UZUN;
   const uzunAna = uzunDonem && Boolean(g.uzun_vade);
-  const yenilenecek = veri.yz.anahtar_var && !veri.yz.mesaj && listede(veri, hisse.kod)
+  const puan = g.puan ?? null;
+  const yuksek = puan !== null && puan >= 7;
+  const yenilenecek = veri.yz.anahtar_var && !veri.yz.mesaj && puanlanacak(veri, hisse.kod)
     && Date.now() - new Date(g.zaman) > veri.yz.gecerlilik_saat * 3600000;
   const tipik = veri.sektor_ortancalari[hisse.sektor];
+  const artilar = maddeler("artilar", yuksek ? "Neden alınabilir?" : "Lehine olanlar", g.artilar);
+  const eksiler = maddeler("eksiler", yuksek ? "Yine de dikkat" : "Aleyhine olanlar ve riskler", g.eksiler);
   const ayrinti = el("details", { open: durum.acik.has(anahtar) },
-    el("summary", {}, "Ayrıntılar ve kaynak haberler"),
+    el("summary", {}, yuksek ? "Ayrıntılar, şirket rakamları ve kaynak haberler" : "Artılar, riskler, şirket rakamları ve kaynak haberler"),
+    yuksek ? null : el("div", { class: "iki-sutun" }, artilar, eksiler),
+    rakamListesi(g.rakamlar),
     uzunAna ? bolum("Son haftalarda durum", el("p", {}, g.ozet), el("p", { class: "soluk" }, `${DAYANAK[g.dayanak]} · ${GUVEN[g.guven]}`)) : null,
     g.nedenler.length ? bolum("Son dönemdeki düşüşün olası nedenleri", el("ul", {}, ...g.nedenler.map((n) => el("li", {}, n)))) : null,
     !uzunDonem && g.uzun_vade ? bolum("Uzun dönem (1–3 yıl)", el("p", {}, g.uzun_vade)) : null,
@@ -169,14 +209,24 @@ function gorusKutusu(hisse, veri) {
   return el("div", { class: "gorus" },
     el("div", { class: "etiketler" },
       el("span", { class: "etiket-baslik" }, "Yapay zekâ görüşü"),
-      el("span", { class: "etiket" }, uzunAna ? "Uzun dönem" : DAYANAK[g.dayanak]),
-      el("span", { class: "etiket" }, GUVEN[uzunAna ? g.uzun_guven : g.guven]),
       el("span", { class: "zaman", title: `${g.model} · ${tarihSaat(g.zaman)}` },
-        `${gecenSure(g.zaman)} yazıldı${yenilenecek ? " · yenilenecek" : ""}`)),
+        `${gecenSure(g.zaman)} yazıldı · ${modelAdi(g.model)}${yenilenecek ? " · yenilenecek" : ""}`)),
+    el("div", { class: "puan-satiri" }, rozet(puan),
+      el("div", {},
+        el("strong", {}, puan === null ? "Puan henüz verilmedi" : puanSozu(puan)),
+        g.puan_gerekcesi ? el("p", {}, g.puan_gerekcesi) : null)),
+    yuksek ? el("div", { class: "iki-sutun" }, artilar, eksiler) : null,
+    el("div", { class: "etiketler" },
+      el("h4", {}, uzunAna ? "Uzun dönemde neden düştü?" : "Neden düştü?"),
+      el("span", { class: "etiket" }, uzunAna ? "Uzun dönem" : DAYANAK[g.dayanak]),
+      el("span", { class: "etiket" }, GUVEN[uzunAna ? g.uzun_guven : g.guven])),
     uzunDonem && !uzunAna ? el("p", { class: "soluk" }, "Uzun dönem açıklaması yok; aşağıdaki yorum son 3 ayı anlatır.") : null,
     el("p", {}, uzunAna ? g.uzun_vade : g.ozet),
     ayrinti);
 }
+
+/* "gemini-4-hydrogen" -> "Gemini 4 Hydrogen" */
+const modelAdi = (model) => model.split("-").map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(" ").replace(" Latest", "");
 
 function kart(hisse, sira, veri) {
   const deger = hisse.degisim[durum.donem];
@@ -186,7 +236,8 @@ function kart(hisse, sira, veri) {
       el("div", { class: "baslik-satiri" },
         el("span", { class: "sira" }, `${sira}.`),
         el("span", { class: "kod" }, hisse.kod),
-        el("span", { class: "soluk" }, hisse.sektor)),
+        el("span", { class: "soluk" }, hisse.sektor),
+        el("span", { class: "sag" }, rozet(puani(veri, hisse)))),
       el("div", { class: "sirket", title: hisse.ad }, hisse.ad),
       el("div", { class: "sayi-satiri" },
         el("div", {},
@@ -204,22 +255,58 @@ function kart(hisse, sira, veri) {
 /* ---------- liste ---------- */
 
 function gosterilecekler(veri) {
-  const kodlar = new Map(veri.hisseler.map((h) => [h.kod, h]));
+  const adet = Number(durum.adet);
   const arama = durum.arama.trim().toLocaleUpperCase("tr-TR");
   if (arama) {
     const uyar = (metin) => metin.toLocaleUpperCase("tr-TR").includes(arama) || metin.toUpperCase().includes(durum.arama.trim().toUpperCase());
     const bulunan = veri.hisseler.filter((h) => uyar(h.kod) || uyar(h.ad) || uyar(h.kisa_ad));
     bulunan.sort((a, b) => Number(b.kod.toUpperCase() === arama) - Number(a.kod.toUpperCase() === arama));
-    return bulunan.slice(0, veri.liste_uzunlugu);
+    return bulunan.slice(0, adet);
   }
-  if (!durum.sektor && !durum.boyut) return veri.listeler[durum.donem].map((k) => kodlar.get(k));
+  const d = durum.donem;
   let havuz = veri.hisseler; // şirket büyüklüğüne göre sıralı gelir
   if (durum.boyut) havuz = havuz.slice(0, Number(durum.boyut));
-  return havuz
-    .filter((h) => !durum.sektor || h.sektor === durum.sektor)
-    .filter((h) => h.degisim[durum.donem] < 0 && !h.supheli.includes(durum.donem))
-    .sort((a, b) => a.degisim[durum.donem] - b.degisim[durum.donem])
-    .slice(0, veri.liste_uzunlugu);
+  havuz = havuz
+    .filter((h) => (!durum.sektor || h.sektor === durum.sektor) && h.degisim[d] < 0 && !h.supheli.includes(d))
+    .sort((a, b) => a.degisim[d] - b.degisim[d]);
+  if (durum.siralama === "puan") { // aynı puanda çok düşen önde kalır
+    havuz = havuz.filter((h) => puani(veri, h) !== null).sort((a, b) => puani(veri, b) - puani(veri, a));
+  }
+  return havuz.slice(0, adet);
+}
+
+/* ---------- tablo görünümü ---------- */
+
+function sutunBasligi(metin, secili, sec) {
+  return el("th", { scope: "col", "aria-sort": secili ? "other" : null },
+    el("button", { type: "button", class: secili ? "secili" : "", onclick: () => { sec(); ciz(); } }, secili ? `${metin} ▼` : metin));
+}
+
+function tablo(liste, veri) {
+  const dususe = durum.siralama === "dusus";
+  const baslik = el("tr", {},
+    el("th", { scope: "col" }, "Hisse"),
+    sutunBasligi("Puan", !dususe, () => { durum.siralama = "puan"; }),
+    el("th", { scope: "col" }, "Fiyat"),
+    ...Object.entries(DONEMLER).map(([d, ad]) =>
+      sutunBasligi(ad, dususe && d === durum.donem, () => { durum.donem = d; durum.siralama = "dusus"; })));
+  const satirlar = liste.flatMap((h) => {
+    const anahtar = `${veri.piyasa}:${h.kod}`;
+    const acik = durum.satir === anahtar;
+    const satir = el("tr", { class: "satir", onclick: () => { durum.satir = acik ? "" : anahtar; ciz(); } },
+      el("td", {}, el("button", { type: "button", class: "hisse-ac", "aria-expanded": String(acik), title: h.ad }, `${acik ? "▾" : "▸"} ${h.kod}`)),
+      el("td", {}, rozet(puani(veri, h))),
+      el("td", {}, para(h.fiyat, veri.para)),
+      ...Object.keys(DONEMLER).map((d) => {
+        const supheli = h.supheli.includes(d);
+        return el("td", { class: supheli ? "soluk" : renk(h.degisim[d]) }, supheli ? "şüpheli" : yuzde(h.degisim[d]));
+      }));
+    return acik
+      ? [satir, el("tr", {}, el("td", { class: "acilan", colspan: 3 + Object.keys(DONEMLER).length },
+        el("div", {}, el("p", { class: "sirket-adi" }, h.ad), gorusKutusu(h, veri))))]
+      : [satir];
+  });
+  return el("div", { class: "tablo-kap" }, el("table", {}, el("thead", {}, baslik), el("tbody", {}, ...satirlar)));
 }
 
 function kutu(baslik, deger, sinif = "") {
@@ -265,37 +352,10 @@ function uyarilar() {
   $("uyari").replaceChildren(...metinler.map((m) => el("div", {}, m)));
 }
 
-/* ---------- TradingView penceresi ---------- */
-
-// İçindeki veriyi TradingView getirir ve yeniler; bu sayfa o veriyi okuyamaz.
-const PENCERE_PIYASA = { tr: "turkey", us: "america" };
-const koyuTema = matchMedia("(prefers-color-scheme: dark)");
-
-function pencere() {
-  const yer = $("pencere-icerik");
-  const tema = koyuTema.matches ? "dark" : "light";
-  const imza = `${durum.piyasa}:${tema}`;
-  if (!$("pencere").open || yer.dataset.imza === imza) return;
-  yer.dataset.imza = imza;
-  const betik = el("script", { src: "https://s3.tradingview.com/external-embedding/embed-widget-screener.js", async: true });
-  betik.textContent = JSON.stringify({
-    market: PENCERE_PIYASA[durum.piyasa], defaultScreen: "top_losers", defaultColumn: "overview",
-    showToolbar: false, width: "100%", height: 420, colorTheme: tema, locale: "tr",
-  });
-  betik.addEventListener("error", () => {
-    if (!betik.isConnected) return; // bu arada başka borsaya geçilmiş
-    delete yer.dataset.imza;        // kutu yeniden açılınca bir daha denenir
-    yer.replaceChildren(el("p", { class: "soluk" },
-      "TradingView penceresi yüklenemedi (reklam engelleyici engelliyor olabilir). Aşağıdaki liste bundan etkilenmez."));
-  });
-  yer.replaceChildren(el("div", { class: "tradingview-widget-container" },
-    el("div", { class: "tradingview-widget-container__widget" }), betik));
-}
-
 function ciz() {
   durum.cizilecek = false;
-  for (const [kimlik, secili] of [["piyasalar", durum.piyasa], ["donemler", durum.donem]]) {
-    for (const dugme of $(kimlik).children) dugme.setAttribute("aria-pressed", String(dugme.dataset.deger === secili));
+  for (const [kimlik, alan] of GRUPLAR) {
+    for (const dugme of $(kimlik).children) dugme.setAttribute("aria-pressed", String(dugme.dataset.deger === durum[alan]));
   }
   $("donem-notu").hidden = !(durum.donem in UZUN);
   const veri = durum.veri[durum.piyasa];
@@ -304,7 +364,7 @@ function ciz() {
   if (!veri?.hazir) {
     $("ozet").replaceChildren();
     $("supheli").hidden = true;
-    $("liste").replaceChildren(el("li", { class: "bos" }, "Veriler henüz hazır değil; sayfa kendiliğinden dolar."));
+    $("liste").replaceChildren(el("p", { class: "bos" }, "Veriler henüz hazır değil; sayfa kendiliğinden dolar."));
     return;
   }
   sektorSecenekleri(veri);
@@ -316,12 +376,17 @@ function ciz() {
     kutu("Düşen hisse sayısı", `${dusen} / ${olculen}`),
     kutu(`Son işlem (fiyat yaklaşık ${veri.gecikme_dk} dk gecikmeli)`, tarihSaat(veri.son_islem)));
   const liste = gosterilecekler(veri);
-  const bos = !veri.gecmis_gunu && durum.donem !== "1g"
-    ? "Bu dönem için geçmiş fiyatlar henüz hazırlanıyor."
-    : "Bu seçime uyan düşen hisse yok.";
-  $("liste").replaceChildren(...(liste.length
-    ? liste.map((h, i) => kart(h, i + 1, veri))
-    : [el("li", { class: "bos" }, bos)]));
+  let bos = "Bu seçime uyan düşen hisse yok.";
+  if (!veri.gecmis_gunu && durum.donem !== "1g") bos = "Bu dönem için geçmiş fiyatlar henüz hazırlanıyor.";
+  else if (durum.siralama === "puan" && !durum.arama.trim()) bos = "Bu seçimde puanlanmış düşen hisse henüz yok; puanlar güncellemelerle eklenir.";
+  const puanNotu = durum.siralama === "puan" && liste.length && !durum.arama.trim()
+    ? [el("p", { class: "not" }, "Bu sıralamada yalnız puan almış hisseler görünür; aynı puanda daha çok düşen öndedir.")]
+    : [];
+  $("liste").replaceChildren(...puanNotu, !liste.length
+    ? el("p", { class: "bos" }, bos)
+    : durum.gorunum === "tablo"
+      ? tablo(liste, veri)
+      : el("ol", { class: "kartlar" }, ...liste.map((h, i) => kart(h, i + 1, veri))));
 
   const supheli = veri.hisseler.filter((h) => h.supheli.includes(durum.donem));
   $("supheli").hidden = !supheli.length;
@@ -357,7 +422,7 @@ async function yukle() {
     durum.baglanti = "Veriye şu an ulaşılamıyor; yeniden deneniyor.";
   }
   // Açık bir seçim kutusu yeniden çizilirse kapanır; o sırada beklenir.
-  if (durum.cizilecek && !["sektor", "boyut"].includes(document.activeElement?.id)) ciz();
+  if (durum.cizilecek && !["sektor", "boyut", "adet"].includes(document.activeElement?.id)) ciz();
   else { uyarilar(); canli(); }
 }
 
@@ -381,25 +446,22 @@ async function dongu() {
 }
 
 function basla() {
-  for (const [kimlik, alan] of [["piyasalar", "piyasa"], ["donemler", "donem"]]) {
+  for (const [kimlik, alan] of GRUPLAR) {
     $(kimlik).addEventListener("click", (olay) => {
       const deger = olay.target.dataset.deger;
       if (!deger) return;
       durum[alan] = deger;
       if (alan === "piyasa") durum.sektor = "";
       ciz();
-      if (alan === "piyasa") { pencere(); dongu(); }
+      if (alan === "piyasa") dongu();
     });
   }
-  for (const alan of ["arama", "sektor", "boyut"]) {
+  for (const alan of ["arama", "sektor", "boyut", "adet"]) {
     $(alan).addEventListener("input", (olay) => { durum[alan] = olay.target.value; ciz(); });
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) dongu(); });
-  $("pencere").addEventListener("toggle", pencere);
-  koyuTema.addEventListener("change", pencere);
   setInterval(canli, 15000);
   ciz();
-  pencere();
   dongu();
 }
 

@@ -82,6 +82,15 @@ def hisse_haberleri(piyasa, hisse, dil, gun=30, adet=8, oturum=None):
     return toplam[:adet]
 
 
+def piyasa_haberleri(piyasa, dil, gun=3, adet=12, oturum=None):
+    """Borsanın genel havasını anlatan son başlıklar; alınamazsa boş liste."""
+    sorgu = '"borsa istanbul"' if piyasa == "tr" else '"stock market today"'
+    try:
+        return _ara(f"{sorgu} when:{gun}d", dil, oturum or requests.Session())[:adet]
+    except (requests.RequestException, ET.ParseError):
+        return []
+
+
 def eski_haberler(piyasa, hisse, dil, bugun, adet=6, oturum=None):
     """3 aydan eski, en çok 3 yıl geriye giden başlıklar (uzun dönemli düşüş için).
 

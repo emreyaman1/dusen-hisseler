@@ -3,10 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <!-- Dışarıdan yalnız TradingView penceresine izin verilir. -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' https://s3.tradingview.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src https://www.tradingview-widget.com https://s.tradingview.com https://www.tradingview.com; object-src 'none'; base-uri 'none'">
-  <meta name="referrer" content="strict-origin-when-cross-origin">
+        content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
   <title>Düşen Hisseler</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 3l5 6 3-3 6 7' fill='none' stroke='%23dc3c3d' stroke-width='2'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="stil.css">
@@ -14,7 +13,7 @@
 <body>
   <header>
     <h1>Düşen Hisseler</h1>
-    <p class="alt-baslik">Borsa İstanbul ve ABD borsalarında en çok düşenler ve olası nedenleri</p>
+    <p class="alt-baslik">Çok düşen hisseler, olası nedenleri ve yapay zekânın alım puanı</p>
     <p id="canli" class="canli" hidden><i aria-hidden="true"></i><span id="canli-metin"></span></p>
   </header>
 
@@ -24,18 +23,6 @@
         <button type="button" data-deger="tr">Borsa İstanbul</button>
         <button type="button" data-deger="us">ABD</button>
       </div>
-    </div>
-
-    <details id="pencere" class="pencere" open>
-      <summary>Günün düşenleri: TradingView penceresi</summary>
-      <p class="not">Pencere kendiliğinden yenilenir; Borsa İstanbul fiyatları yaklaşık 15 dakika gecikmelidir.
-         Bu kutunun içeriği TradingView'indir. Yapay zekâ görüşleri aşağıdaki listededir.</p>
-      <div id="pencere-icerik"></div>
-      <p class="not"><a href="https://tr.tradingview.com/" target="_blank" rel="noopener">Veriler: TradingView</a></p>
-    </details>
-
-    <h2>Düşenler ve yapay zekâ görüşü</h2>
-    <div class="ust-secim">
       <div class="dugme-grubu" id="donemler" role="group" aria-label="Dönem">
         <button type="button" data-deger="1g">1 Gün</button>
         <button type="button" data-deger="1h">1 Hafta</button>
@@ -47,6 +34,17 @@
       </div>
     </div>
 
+    <div class="ust-secim">
+      <div class="dugme-grubu" id="siralamalar" role="group" aria-label="Sıralama">
+        <button type="button" data-deger="dusus">En çok düşen</button>
+        <button type="button" data-deger="puan">En yüksek puan</button>
+      </div>
+      <div class="dugme-grubu" id="gorunumler" role="group" aria-label="Görünüm">
+        <button type="button" data-deger="kart">Kartlar</button>
+        <button type="button" data-deger="tablo">Tablo</button>
+      </div>
+    </div>
+
     <div class="suzgecler">
       <input type="search" id="arama" placeholder="Hisse ara (kod ya da şirket adı)" aria-label="Hisse ara">
       <select id="sektor" aria-label="Sektör"></select>
@@ -55,24 +53,34 @@
         <option value="100">En büyük 100 şirket</option>
         <option value="30">En büyük 30 şirket</option>
       </select>
+      <select id="adet" aria-label="Kaç hisse gösterilsin">
+        <option value="20">İlk 20</option>
+        <option value="50">İlk 50</option>
+        <option value="100">İlk 100</option>
+      </select>
     </div>
+
+    <p class="not"><strong>Alım puanı (0–10)</strong>, yapay zekânın haber başlıklarına, fiyatlara ve şirket rakamlarına
+       bakarak “bu fiyattan almayı düşünmek ne kadar mantıklı?” sorusuna verdiği cevaptır. Sınanmış bir yöntem
+       değildir, yanılabilir; yatırım tavsiyesi değildir.</p>
 
     <p id="donem-notu" class="not" hidden>Uzun dönem değişimleri hissenin kendi para birimindedir; enflasyon düşülmemiştir.
        Bölünme ve temettü (kâr payı) hesaba katılmıştır. Listede yalnızca bugün işlem gören şirketler vardır.</p>
     <section id="ozet" class="ozet" aria-live="polite"></section>
     <div id="uyari" class="uyari" hidden></div>
-    <ol id="liste" class="liste"></ol>
+    <div id="liste"></div>
     <details id="supheli" class="supheli" hidden></details>
   </main>
 
   <footer>
-    <p><strong>Yatırım tavsiyesi değildir.</strong> Bu sayfa al ya da sat demez; karar ve sorumluluk size aittir.</p>
-    <p>Aşağıdaki listenin fiyatları Yahoo Finance'ten gelir. Liste hafta içi borsa saatlerinde yaklaşık 10 dakikada,
-       diğer zamanlarda saatte bir güncellenir; güncelleme bazen gecikir. Borsa İstanbul fiyatları kaynağında ayrıca
-       yaklaşık 15 dakika gecikmelidir ve veriler hata içerebilir.</p>
-    <p>Görüşler yapay zekâ (Google Gemini) tarafından yalnızca haber başlıklarına ve fiyat verisine bakılarak yazılır,
-       listelerdeki hisseler için yaklaşık 2 saatte bir yenilenmeye çalışılır; yanlış olabilir. Karar vermeden önce
-       kaynak haberi ve şirketin resmî açıklamalarını (KAP / SEC) okuyun.</p>
+    <p><strong>Yatırım tavsiyesi değildir.</strong> Puan ve yorumlar bir yapay zekânın değerlendirmesidir;
+       karar ve sorumluluk size aittir.</p>
+    <p>Fiyatlar ve şirket rakamları Yahoo Finance'ten gelir. Liste hafta içi borsa saatlerinde yaklaşık 10 dakikada,
+       diğer zamanlarda saatte bir güncellenecek şekilde ayarlıdır; güncelleme gecikebilir. Borsa İstanbul fiyatları
+       kaynağında ayrıca yaklaşık 15 dakika gecikmelidir ve veriler hata içerebilir.</p>
+    <p>Yapay zekâ (Google Gemini) internette kendisi arama yapamaz: yalnız ona verilen haber başlıklarını (haberlerin
+       içini okumaz), fiyatları ve şirket rakamlarını görür. Karar vermeden önce kaynak haberi ve şirketin resmî
+       açıklamalarını (KAP / SEC) okuyun.</p>
   </footer>
 
   <script src="uygulama.js"></script>
