@@ -1,0 +1,159 @@
+"""İnternet sitesinin hazır dosyalarını üretir; GitHub Pages bunları yayınlar.
+
+    python -m borsa.yayin
+
+Fiyatları çeker, saklanan geçmiş eskidiyse yeniler, sıradaki hisseler için yapay
+zekâ görüşü alır ve siteyi yayin/ klasörüne yazar. Görüşler, istek sayacı ve son
+başarılı veri onbellek/ klasöründe saklanır; sonraki çalışma kaldığı yerden devam
+eder. Sonucu bu bilgisayarda görmek için:
+
+    python -m http.server 8765 --bind 127.0.0.1 --directory yayin
+"""
+import argparse
+import shutil
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from . import dosya, gemini, hesap, piyasalar, referans, uret
+
+SITE = dosya.KOK / "site"
+SAYFALAR = ("index.html", "stil.css", "uygulama.js")
+GORUS_SAKLAMA = timedelta(days=3)  # listeden çıkan hissenin görüşü sonsuza dek tutulmaz
+ESKI_VERI = "Fiyat verisi son denemede alınamadı; eldeki son veri gösteriliyor."
+
+
+def yaz(mesaj):
+    print(f"{datetime.now(timezone.utc):%H:%M:%S} {mesaj}", flush=True)
+
+
+def listedekiler(veri):
+    """Düşenler listelerindeki hisseler, görüş alınma sırasıyla.
+
+    Sayfa açılınca görünen 1 günlük liste önce gelir; sonra diğer dönemlerin
+    birincileri, ikincileri... Böylece kota az kalsa da her listenin başı dolar.
+    """
+    kodlar = list(veri["listeler"]["1g"])
+    diger = [veri["listeler"][d] for d in hesap.DONEMLER if d != "1g"]
+    for sira in range(max(map(len, diger), default=0)):
+        kodlar += [liste[sira] for liste in diger if sira < len(liste)]
+    return list(dict.fromkeys(kodlar))
+
+
+def gorus_sirasi(veri, gorusler):
+    """Hiç görüşü olmayanlar önce, sonra görüşü en eski olanlar."""
+    return sorted(listedekiler(veri), key=lambda k: gorusler.get(k, {}).get("zaman", ""))
+
+
+def gorusleri_al(uretici, en_cok_paket, sure_dk, saat=time.monotonic):
+    """Piyasaları sırayla dolaşıp Gemini'ye en çok `en_cok_paket` kez sorar."""
+    bitis = saat() + sure_dk * 60
+    paket = alinan = 0
+    while paket < en_cok_paket:
+        once = paket
+        for piyasa in list(uretici.veri):
+            if (paket >= en_cok_paket or saat() >= bitis
+                    or not uretici.analist.hazir() or not uretici.kota_var()):
+                break
+            sira = gorus_sirasi(uretici.veri[piyasa], uretici.gorusler[piyasa])
+            if not uretici.bekleyenler(piyasa, sira):
+                continue
+            paket += 1
+            try:
+                alinan += uretici.yz_adimi(piyasa, sira)
+            except Exception as hata:  # görüş alınamasa da fiyatlar yayınlanır
+                uretici.gunluk(f"[{piyasa}] görüş alınırken hata: {type(hata).__name__}: {hata}")
+        if paket == once:
+            break
+    return alinan
+
+
+def verileri_guncelle(uretici):
+    """Güncel fiyatları çeker; saklanan geçmiş eskidiyse yeniden indirir."""
+    for piyasa in piyasalar.PIYASALAR:
+        try:
+            uretici.veri_guncelle(piyasa)
+        except Exception as hata:
+            uretici.gunluk(f"[{piyasa}] veri alınamadı: {type(hata).__name__}: {hata}")
+            continue
+        if uretici.referans_eskimis(piyasa):
+            try:
+                uretici.referans_yenile(piyasa)
+            except Exception as hata:  # eski geçmişle devam edilir
+                uretici.gunluk(f"[{piyasa}] geçmiş alınamadı: {type(hata).__name__}: {hata}")
+
+
+def piyasa_yaz(uretici, piyasa, hedef):
+    """Bir borsanın dosyalarını yazar. Gösterilecek veri yoksa False döndürür."""
+    saklanan = uretici.onbellek / f"son_{piyasa}.json"
+    veri = uretici.cikti(piyasa)
+    if veri:
+        veri["yz"]["bekleyen"] = sum(k not in veri["gorusler"] for k in listedekiler(veri))
+        veri.update(hazir=True, hata=None)
+        dosya.json_yaz(saklanan, veri)
+    else:
+        veri = dosya.json_oku(saklanan)
+        if veri:
+            veri["hata"] = ESKI_VERI
+    klasor = hedef / "veri"
+    dosya.json_yaz(klasor / f"{piyasa}.json",
+                   veri or {"hazir": False, "hata": "Fiyat verisi şu an alınamıyor."})
+    dosya.json_yaz(klasor / f"grafik_{piyasa}.json", referans.grafikler(uretici.referanslar[piyasa]))
+    return bool(veri)
+
+
+def site_yaz(uretici, hedef):
+    hedef = Path(hedef)
+    hedef.mkdir(parents=True, exist_ok=True)
+    for ad in SAYFALAR:
+        shutil.copyfile(SITE / ad, hedef / ad)
+    return [piyasa for piyasa in piyasalar.PIYASALAR if piyasa_yaz(uretici, piyasa, hedef)]
+
+
+def eski_gorusleri_at(uretici, simdi=None):
+    sinir = (simdi or datetime.now(timezone.utc)) - GORUS_SAKLAMA
+    for piyasa, gorusler in uretici.gorusler.items():
+        for kod in [k for k, g in gorusler.items() if datetime.fromisoformat(g["zaman"]) < sinir]:
+            del gorusler[kod]
+
+
+def calistir(uretici, hedef, en_cok_paket, sure_dk):
+    """Bir güncelleme turu. Site yazıldıysa 0, hiç veri yoksa 1 döndürür."""
+    durum_yolu = uretici.onbellek / "durum.json"
+    uretici.durumu_yukle(dosya.json_oku(durum_yolu, {}))
+    eski_gorusleri_at(uretici)
+    verileri_guncelle(uretici)
+    alinan = gorusleri_al(uretici, en_cok_paket, sure_dk)
+    dosya.json_yaz(durum_yolu, uretici.durum())
+    yazilan = site_yaz(uretici, hedef)
+    uretici.gunluk(f"{alinan} yeni görüş; yayımlanacak veri: {', '.join(yazilan) or 'yok'}")
+    # Hiç veri yoksa hata verilir; böylece yayındaki önceki site yerinde kalır.
+    return 0 if yazilan else 1
+
+
+def uretici_kur(ayarlar, onbellek):
+    yz = ayarlar["yapay_zeka"]
+    # Bekleme süreleri çalışmalar arasında saklandığı için takvim saati kullanılır.
+    analist = gemini.Analist(gemini.anahtar_bul(), yz["modeller"], yz["istekler_arasi_saniye"],
+                             saat=time.time, yaz=yaz)
+    return uret.Uretici(ayarlar, onbellek=onbellek, analist=analist, yaz=yaz, saat=time.time)
+
+
+def main(argv=None):
+    ayarlar = dosya.ayarlari_oku()
+    ayar = ayarlar["yayin"]
+    ayristirici = argparse.ArgumentParser(description="Siteyi güncel veriyle hazırlar.")
+    ayristirici.add_argument("--cikti", type=Path, default=dosya.KOK / "yayin")
+    ayristirici.add_argument("--onbellek", type=Path, default=dosya.KOK / "onbellek")
+    ayristirici.add_argument("--en-cok-paket", type=int, default=ayar["tur_basina_paket"],
+                             help="bu turda Gemini'ye en çok kaç istek gitsin (0: hiç)")
+    secenek = ayristirici.parse_args(argv)
+    uretici = uretici_kur(ayarlar, secenek.onbellek)
+    if not uretici.analist.anahtar:
+        yaz(uretici.analist.hata)
+    return calistir(uretici, secenek.cikti, secenek.en_cok_paket, ayar["sure_siniri_dk"])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

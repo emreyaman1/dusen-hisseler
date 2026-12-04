@@ -48,6 +48,7 @@ header, main, footer {
 }
 
 h1 { margin: 24px 0 0; font-size: 28px; }
+h2 { margin: 18px 0 10px; font-size: 18px; }
 .alt-baslik { margin: 2px 0 10px; color: var(--yazi-soluk); }
 .canli { display: flex; align-items: baseline; gap: 8px; margin: 0 0 14px; color: var(--yazi-soluk); font-size: 13px; }
 .canli i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--yazi-soluk); }
@@ -84,11 +85,10 @@ button {
   padding: 6px 14px;
 }
 
-button:disabled { cursor: progress; opacity: 0.6; }
 .dugme-grubu { flex-wrap: wrap; }
 .dugme-grubu button[aria-pressed="true"] { background: var(--vurgu); color: var(--vurgu-yazi); font-weight: 600; }
 
-input, select, .sor {
+input, select {
   background: var(--yuzey);
   border: 1px solid var(--cizgi);
   border-radius: 8px;
@@ -100,6 +100,18 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   outline: 2px solid var(--vurgu);
   outline-offset: 2px;
 }
+
+.pencere {
+  background: var(--yuzey);
+  border: 1px solid var(--cizgi);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+
+.pencere summary { cursor: pointer; font-weight: 600; }
+.pencere .not { margin: 6px 0; }
+.pencere a { color: var(--vurgu); }
+#pencere-icerik { min-height: 420px; }
 
 .ozet {
   display: grid;
@@ -174,8 +186,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .gorus a { color: var(--vurgu); }
 .gorus summary { cursor: pointer; color: var(--vurgu); font-size: 14px; }
 .soluk { color: var(--yazi-soluk); font-size: 13px; }
-.sor { margin-top: 8px; font-size: 14px; }
-.hata { color: var(--dusus); font-size: 13px; }
 
 .bos { text-align: center; color: var(--yazi-soluk); padding: 40px 10px; }
 .supheli { margin: 14px 0; color: var(--yazi-soluk); font-size: 14px; }

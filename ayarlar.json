@@ -1,7 +1,6 @@
 {
-  "port": 8765,
-  "fiyat_yenileme_saniye": 60,
   "liste_uzunlugu": 20,
+  "yayin": { "tur_basina_paket": 6, "sure_siniri_dk": 12 },
   "piyasalar": {
     "tr": { "min_gunluk_islem": 10000000 },
     "us": { "min_piyasa_degeri": 10000000000, "min_gunluk_islem": 5000000 }

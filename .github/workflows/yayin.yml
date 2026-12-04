@@ -1,0 +1,60 @@
+name: Siteyi güncelle ve yayınla
+
+# Fiyatları ve yapay zekâ görüşlerini yenileyip siteyi GitHub Pages'e koyar.
+# GitHub zamanlanmış işleri yalnızca ana dalda (main) çalıştırır ve yoğun
+# saatlerde geciktirebilir ya da atlayabilir.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "7-59/10 7-21 * * 1-5"  # hafta içi İstanbul ve New York borsa saatleri (UTC)
+    - cron: "2 * * * *"             # diğer zamanlarda saatte bir
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: yayin
+  cancel-in-progress: false
+
+jobs:
+  yayinla:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: github-pages
+      url: ${{ steps.yayin.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Önceki görüşleri geri getir
+        uses: actions/cache/restore@v6
+        with:
+          path: onbellek
+          key: durum-${{ github.run_id }}
+          restore-keys: durum-
+      - name: Siteyi güncel veriyle hazırla
+        run: python -m borsa.yayin
+        env:
+          # Anahtar depoda değil, GitHub'ın gizli kasasındadır.
+          borsa_API_KEY: ${{ secrets.borsa_API_KEY }}
+      - name: Görüşleri sakla
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v6
+        with:
+          path: onbellek
+          key: durum-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: yayin
+      - id: yayin
+        uses: actions/deploy-pages@v5

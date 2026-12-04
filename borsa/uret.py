@@ -62,7 +62,6 @@ class Uretici:
         self.referanslar = {p: self._referans_oku(p) for p in piyasalar.PIYASALAR}
         self.ham = {}   # piyasa -> (güncel liste, endeks)
         self.veri = {}  # piyasa -> sayfaya verilecek veri
-        self.surum = dict.fromkeys(piyasalar.PIYASALAR, 0)  # veri her değiştiğinde artar
         self._bellek = {p: {} for p in piyasalar.PIYASALAR}
         self.gorusler = {p: dosya.json_oku(self.onbellek / f"gorus_{p}.json", {})
                          for p in piyasalar.PIYASALAR}
@@ -117,7 +116,6 @@ class Uretici:
         veri = derle(piyasa, anlik, self.referanslar[piyasa], endeks,
                      self.ayarlar["liste_uzunlugu"], self._bellek[piyasa])
         self.veri[piyasa] = veri
-        self.surum[piyasa] += 1
         return veri
 
     # ---------- yapay zekâ görüşü ----------
@@ -218,7 +216,6 @@ class Uretici:
                     "diger_haberler": [n for i, n in enumerate(yakin, 1) if i not in numaralar][:4],
                 }
             dosya.json_yaz(self.onbellek / f"gorus_{piyasa}.json", self.gorusler[piyasa])
-            self.surum[piyasa] += 1
         return sonuc
 
     def yz_adimi(self, piyasa, kodlar):
@@ -233,7 +230,6 @@ class Uretici:
             sonuc = self.gorus_al(piyasa, paket)
         except gemini.YzHatasi as hata:
             self.gunluk(f"[{piyasa}] {hata}")
-            self.surum[piyasa] += 1  # hata mesajı sayfaya yansısın
             return 0
         for kod in paket:
             if kod not in sonuc:
@@ -243,7 +239,7 @@ class Uretici:
 
     # ---------- sayfaya verilen ----------
 
-    def cikti(self, piyasa, ilgi=()):
+    def cikti(self, piyasa):
         """Sayfanın okuduğu veri; fiyatlar henüz çekilmediyse None."""
         with self.kilit:
             veri = self.veri.get(piyasa)
@@ -258,9 +254,29 @@ class Uretici:
             if not mesaj and not self.kota_var():
                 mesaj = "Yapay zekâ için istek sınırımız doldu; görüşler bir süre sonra yenilenecek."
             sonuc["yz"] = {"anahtar_var": bool(self.analist.anahtar), "mesaj": mesaj,
-                           "bekleyen": len(self.bekleyenler(piyasa, ilgi)),
                            "gecerlilik_saat": self.yz["gecerlilik_saat"]}
             return sonuc
+
+    # ---------- çalışmalar arasında saklanan durum ----------
+
+    def durum(self):
+        """İstek sayacı, bekleme süreleri ve eski haberler. `saat` takvim saati olmalıdır."""
+        simdi = self.saat()
+        self.kota_var()  # 24 saati geçen istekleri atar
+        return {
+            "istekler": list(self.istekler),
+            "denendi": [[*k, an] for k, an in self._denendi.items() if simdi - an < 30 * 60],
+            "eski_haber": [[*k, an, liste] for k, (an, liste) in self._eski_haber.items()
+                           if simdi - an < 24 * 3600],
+            "kapali": {m: an for m, an in self.analist.kapali.items()
+                       if simdi < an < float("inf")},
+        }
+
+    def durumu_yukle(self, durum):
+        self.istekler = deque(durum.get("istekler", []))
+        self._denendi = {(p, k): an for p, k, an in durum.get("denendi", [])}
+        self._eski_haber = {(p, k): (an, liste) for p, k, an, liste in durum.get("eski_haber", [])}
+        self.analist.kapali.update(durum.get("kapali", {}))
 
 
 def derle(piyasa, anlik, kayitli, endeks, liste_uzunlugu, bellek=None):
