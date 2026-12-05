@@ -98,7 +98,6 @@ class YayinTuru(unittest.TestCase):
         self.assertNotIn('"puan"', (self.hedef / "veri" / "tr.json").read_text(encoding="utf-8"))
         self.assertEqual(veri["gorusler"]["AAA"]["rakamlar"], {"Fiyat/kazanç (F/K)": "5,0"})
         self.assertIn("genel", uretici.analist.istemler[0])
-        self.assertEqual(self.oku("grafik_us.json")["surum"], "")
         self.assertEqual(len(uretici.analist.istemler), 2)  # borsa başına bir paket
 
     def test_anahtar_yayimlanan_dosyalara_girmez(self):

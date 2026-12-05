@@ -78,15 +78,6 @@ class Saklama(unittest.TestCase):
         self.assertTrue(referans.ayni_icerik(okunan, {**self.veri, "olusturma": "sonra"}))
         self.assertFalse(referans.ayni_icerik(None, self.veri))
 
-    def test_grafikler(self):
-        g = referans.grafikler(self.veri)
-        self.assertEqual(sorted(g["kisa"]), ["AAA", "BBB"])
-        self.assertEqual(len(g["uzun"]["AAA"]), 60)
-        self.assertLessEqual(len(g["kisa"]["AAA"]), 29)
-        self.assertEqual(g["uzun_gunler"][40], "2025-12-03")  # son 20 nokta = 1 yıl
-        self.assertIsNone(g["uzun"]["BBB"][0])
-        self.assertIsNotNone(g["uzun"]["BBB"][-1])
-
     def test_bitmemis_gun_saklanmaz(self):
         tablo = pd.DataFrame({"A": [1.0, 2.0]}, index=pd.to_datetime(["2026-12-03", "2026-12-04"]))
         an = lambda saat: datetime(2026, 12, 4, saat, 0, tzinfo=timezone.utc)

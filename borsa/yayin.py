@@ -16,11 +16,11 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import dosya, gemini, hesap, piyasalar, referans, tavsiye, uret
+from . import dosya, gemini, grafik, hesap, piyasalar, referans, tavsiye, uret
 
 SITE = dosya.KOK / "site"
 ZEKI_ONBELLEK = dosya.KOK / "onbellek_zeki"  # sabırlı görevin (borsa.zeki) yazdıkları
-SAYFALAR = ("index.html", "stil.css", "uygulama.js")
+SAYFALAR = ("index.html", "stil.css", "grafik.js", "uygulama.js")
 GORUS_SAKLAMA = timedelta(days=3)  # listeden çıkan hissenin görüşü sonsuza dek tutulmaz
 ESKI_VERI = "Fiyat verisi son denemede alınamadı; eldeki son veri gösteriliyor."
 BUYUK_SIRKET, BUYUK_DONEMLER, BUYUK_ADET = 100, ("1a", "3a", "1y"), 10
@@ -117,7 +117,6 @@ def piyasa_yaz(uretici, piyasa, hedef):
     klasor = hedef / "veri"
     dosya.json_yaz(klasor / f"{piyasa}.json",
                    veri or {"hazir": False, "hata": "Fiyat verisi şu an alınamıyor."})
-    dosya.json_yaz(klasor / f"grafik_{piyasa}.json", referans.grafikler(uretici.referanslar[piyasa]))
     return bool(veri)
 
 
@@ -127,6 +126,16 @@ def site_yaz(uretici, hedef):
     for ad in SAYFALAR:
         shutil.copyfile(SITE / ad, hedef / ad)
     return [piyasa for piyasa in piyasalar.PIYASALAR if piyasa_yaz(uretici, piyasa, hedef)]
+
+
+def grafikleri_yaz(uretici, hedef, piyasalar_, klasor):
+    """Yayımlanacak her borsa için hisse grafiklerinin dosyalarını hazırlar."""
+    for piyasa in piyasalar_:
+        veri = dosya.json_oku(Path(hedef) / "veri" / f"{piyasa}.json")
+        try:
+            grafik.hazirla(piyasa, veri, Path(hedef) / "veri" / "grafik", klasor, uretici.gunluk)
+        except Exception as hata:  # grafik hazırlanamasa da liste yayınlanır
+            uretici.gunluk(f"[{piyasa}] grafikler hazırlanamadı: {type(hata).__name__}: {hata}")
 
 
 def eski_gorusleri_at(uretici, simdi=None):
@@ -165,7 +174,7 @@ def zeki_gorusleri_kat(uretici, klasor):
     return katilan
 
 
-def calistir(uretici, hedef, en_cok_paket, sure_dk, zeki_onbellek=None):
+def calistir(uretici, hedef, en_cok_paket, sure_dk, zeki_onbellek=None, grafik_onbellek=None):
     """Bir güncelleme turu. Site yazıldıysa 0, hiç veri yoksa 1 döndürür."""
     durum_yolu = uretici.onbellek / "durum.json"
     uretici.durumu_yukle(dosya.json_oku(durum_yolu, {}))
@@ -176,6 +185,8 @@ def calistir(uretici, hedef, en_cok_paket, sure_dk, zeki_onbellek=None):
     alinan = gorusleri_al(uretici, en_cok_paket, sure_dk)
     dosya.json_yaz(durum_yolu, uretici.durum())
     yazilan = site_yaz(uretici, hedef)
+    if grafik_onbellek:
+        grafikleri_yaz(uretici, hedef, yazilan, grafik_onbellek)
     uretici.gunluk(f"{alinan} yeni görüş; yayımlanacak veri: {', '.join(yazilan) or 'yok'}")
     # Hiç veri yoksa hata verilir; böylece yayındaki önceki site yerinde kalır.
     return 0 if yazilan else 1
@@ -196,6 +207,7 @@ def main(argv=None):
     ayristirici.add_argument("--cikti", type=Path, default=dosya.KOK / "yayin")
     ayristirici.add_argument("--onbellek", type=Path, default=dosya.KOK / "onbellek")
     ayristirici.add_argument("--zeki-onbellek", type=Path, default=ZEKI_ONBELLEK)
+    ayristirici.add_argument("--grafik-onbellek", type=Path, default=grafik.KLASOR)
     ayristirici.add_argument("--en-cok-paket", type=int, default=ayar["tur_basina_paket"],
                              help="bu turda Gemini'ye en çok kaç istek gitsin (0: hiç)")
     secenek = ayristirici.parse_args(argv)
@@ -203,7 +215,7 @@ def main(argv=None):
     if not uretici.analist.anahtar:
         yaz(uretici.analist.hata)
     return calistir(uretici, secenek.cikti, secenek.en_cok_paket, ayar["sure_siniri_dk"],
-                    secenek.zeki_onbellek)
+                    secenek.zeki_onbellek, secenek.grafik_onbellek)
 
 
 if __name__ == "__main__":

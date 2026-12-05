@@ -18,8 +18,7 @@ from . import dosya, hesap, piyasalar
 
 KLASOR = dosya.KOK / "veri"
 PENCERE_GUN = 12     # dosya birkaç gün eskise de dönem başı bulunabilsin
-SON_GUN_SAYISI = 80  # 1 hafta, 1 ay, 3 ay ve küçük grafik için günlük kapanışlar
-GRAFIK_NOKTA = 60    # 3 yıllık çizgi; son 20 noktası 1 yıl, son 40'ı 2 yıl
+SON_GUN_SAYISI = 80  # 1 hafta, 1 ay ve 3 ay için günlük kapanışlar
 ESIK_PAYI = 0.5      # gün içinde listeye giren hisseler geçmişsiz kalmasın
 EN_AZ_KAPSAM = 0.8   # Yahoo hisselerin çoğunu vermezse eski dosya korunur
 
@@ -35,18 +34,6 @@ def sakli_gunler(takvim):
     return takvim[secim]
 
 
-def grafik_gunleri(son_gun):
-    """Son 3 yılın her birini eşit aralıklarla bölen günler (bugün hariç).
-
-    Böylece 1, 2 ve 3 yıllık çizgiler tam dönem başından başlar.
-    """
-    sinirlar = [hesap.referans_tarihi(son_gun, d) for d in ("3y", "2y", "1y")] + [pd.Timestamp(son_gun)]
-    adet = GRAFIK_NOKTA // 3
-    return pd.DatetimeIndex([bas + (bitis - bas) / adet * i
-                             for bas, bitis in zip(sinirlar, sinirlar[1:])
-                             for i in range(adet)]).normalize()
-
-
 def _yuvarla(seri):
     return [None if pd.isna(x) else float(f"{x:.5g}") for x in seri]
 
@@ -58,15 +45,13 @@ def olustur(piyasa, semboller, tablo, bolunmeler, sektor):
     tablo = tablo[~tablo.index.duplicated(keep="last")].sort_index()
     son = tablo.index[-1]
     gunler = sakli_gunler(tablo.index)
-    grafik = grafik_gunleri(son)
     sakli = tablo.loc[gunler]
-    ornek = tablo.ffill(limit=7).reindex(grafik, method="ffill")
     hisseler = {}
     for sembol in [*semboller, endeks]:
         if sembol not in tablo.columns or tablo[sembol].isna().all():
             continue
         hatali = hesap.duzeltilmemis_bolunme(tablo[sembol], bolunmeler.get(sembol, []))
-        kayit = {"k": _yuvarla(sakli[sembol]), "u": _yuvarla(ornek[sembol])}
+        kayit = {"k": _yuvarla(sakli[sembol])}
         if sembol != endeks:
             # Uzun dönemler ancak bütün günler eldeyken denetlenebilir.
             supheli = hesap.uzun_supheliler(
@@ -83,7 +68,6 @@ def olustur(piyasa, semboller, tablo, bolunmeler, sektor):
         "olusturma": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "son_gun": f"{son:%Y-%m-%d}",
         "gunler": [f"{g:%Y-%m-%d}" for g in gunler],
-        "grafik_gunleri": [f"{g:%Y-%m-%d}" for g in grafik],
         "hisseler": hisseler,
     }
 
@@ -94,21 +78,6 @@ def seyrek_tablo(veri):
         return pd.DataFrame(index=pd.DatetimeIndex([]))
     return pd.DataFrame({s: k["k"] for s, k in veri["hisseler"].items()},
                         index=pd.to_datetime(veri["gunler"]), dtype=float)
-
-
-def grafikler(veri):
-    """Sayfadaki çizgi grafikler: hisse başına son 3 ay ve son 3 yıl."""
-    if not veri:
-        return {"surum": "", "uzun_gunler": [], "kisa": {}, "uzun": {}}
-    tablo = seyrek_tablo(veri)
-    endeks = piyasalar.PIYASALAR[veri["piyasa"]]["endeks"][0]
-    semboller = [s for s in veri["hisseler"] if s != endeks]
-    return {
-        "surum": veri["olusturma"],
-        "uzun_gunler": veri["grafik_gunleri"],
-        "kisa": {piyasalar.kod_yap(s): hesap.mini_grafik(tablo[s]) for s in semboller},
-        "uzun": {piyasalar.kod_yap(s): veri["hisseler"][s]["u"] for s in semboller},
-    }
 
 
 def tamamlanan_gunler(tablo, piyasa, simdi=None):

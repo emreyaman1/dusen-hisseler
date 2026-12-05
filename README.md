@@ -35,6 +35,8 @@ bağlantıları bulunur. Site bütünüyle GitHub'da çalışır; bir bilgisayar
 | Düşenler listesi | Hafta içi borsa saatlerinde yaklaşık 10 dakikada, diğer zamanlarda saatte bir | GitHub zamanlanmış işleri geciktirebilir ya da atlayabilir; Borsa İstanbul fiyatı ayrıca yaklaşık 15 dakika gecikmelidir |
 | Yapay zekâ açıklaması (hızlı model) | Yaklaşık 2 saatte bir yenilenmeye çalışılır | Kota ya da yoğunluk geciktirebilir |
 | Yapay zekâ açıklaması (en zeki model) | Yaklaşık 3 saatte bir denenir, 24 saat geçerli | Hepsine bir günde sıra gelmeyebilir |
+| Grafiklerin 1 gün ve 1 hafta çizgisi | Her liste güncellemesinde | 15 dakikalık aralıklarla |
+| Grafiklerin uzun çizgileri | Günde bir | 3 yıllık günlük kapanışlar |
 | Şirket rakamları | En çok günde bir | Yahoo Finance |
 | Geçmiş fiyatlar (3 yıl) | Günde bir | |
 
@@ -60,6 +62,9 @@ Anahtar eklenmeden de site çalışır; yalnız görüşler görünmez.
 
 - Borsa İstanbul / ABD seçimi ve yedi dönem
 - Kart ya da tablo görünümü; tabloda dönem sütunlarına basıp sıralama; ilk 20, 50 ya da 100
+- Her hissede yedi dönemin grafiği: altındaki dönem düğmeleriyle değişir; fare ya da parmakla
+  üzerinde gezince tarih, fiyat ve dönem başına göre değişim görünür; "Grafiği büyüt" ile geniş
+  pencerede fiyat çizgileri ve en yüksek / en düşük değerler
 - Her hissede "Neden düştü?", şirket rakamları, kaynak haberler, endeks ve sektörle karşılaştırma
 - Hisse arama, sektör ve şirket büyüklüğü süzgeçleri
 
@@ -102,7 +107,8 @@ Anahtar eklenmeden de site çalışır; yalnız görüşler görünmez.
 | Geçmiş fiyatları yenile | Günde bir 3 yıllık geçmişten `veri/` klasörünü günceller |
 | Testler | Kod her değiştiğinde otomatik denetim |
 
-Görüşler ve istek sayacı bir çalışmadan diğerine GitHub önbelleğinde taşınır.
+Görüşler, istek sayacı ve grafiklerin günlük fiyat geçmişi bir çalışmadan diğerine GitHub
+önbelleğinde taşınır. Geçmiş yeniden indirildiğinde o yayın birkaç dakika uzun sürer.
 
 ## Ayarlar
 
@@ -134,6 +140,7 @@ python -m unittest discover -s tests -t .
 borsa/piyasalar.py  Yahoo'dan hisse listesi ve fiyatlar
 borsa/referans.py   3 yıllık geçmişten dönem başı fiyatları (veri/ klasörü)
 borsa/hesap.py      dönem değişimleri, sıralama, şüpheli veri
+borsa/grafik.py     hisse başına grafik verisi
 borsa/haberler.py   haber başlıkları (Google Haberler)
 borsa/temel.py      şirket rakamları (Yahoo)
 borsa/gemini.py     yapay zekâ açıklaması

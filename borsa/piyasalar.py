@@ -61,7 +61,7 @@ def _kosullar(piyasa, ayar):
     ]
 
 
-def _dene(islem, deneme=3, bekleme=5):
+def dene(islem, deneme=3, bekleme=5):
     for i in range(deneme):
         try:
             return islem()
@@ -74,7 +74,7 @@ def _dene(islem, deneme=3, bekleme=5):
 def _tara(kosullar):
     sonuc = []
     for sayfa in range(20):
-        cevap = _dene(lambda: yf.screen(
+        cevap = dene(lambda: yf.screen(
             EquityQuery("and", kosullar), offset=sayfa * SAYFA, size=SAYFA,
             sortField="intradaymarketcap", sortAsc=False,
         ))
@@ -88,6 +88,11 @@ def _tara(kosullar):
 def kod_yap(sembol):
     """Yahoo sembolünü ekranda görünen koda çevirir: THYAO.IS -> THYAO."""
     return sembol[:-3] if sembol.endswith(".IS") else sembol
+
+
+def sembol_yap(piyasa, kod):
+    """Ekranda görünen koddan Yahoo sembolü: THYAO -> THYAO.IS."""
+    return f"{kod}.IS" if piyasa == "tr" else kod
 
 
 def anlik_liste(piyasa, ayar):
@@ -131,7 +136,7 @@ def sektor_haritasi(piyasa, ayar):
 
 def _indir(semboller, **aralik):
     """(kapanış tablosu, {sembol: [(gün, bölünme oranı)]})"""
-    tablo = _dene(lambda: yf.download(
+    tablo = dene(lambda: yf.download(
         semboller, interval="1d", auto_adjust=True, actions=True,
         threads=True, progress=False, multi_level_index=True, **aralik,
     ))
@@ -176,13 +181,13 @@ def endeks_anlik(piyasa):
     """
     sembol = PIYASALAR[piyasa]["endeks"][0]
     try:
-        k = _dene(lambda: yf.Ticker(sembol).info)
+        k = dene(lambda: yf.Ticker(sembol).info)
         bolge = ZoneInfo(PIYASALAR[piyasa]["saat_dilimi"])
         gun = pd.Timestamp(datetime.fromtimestamp(k["regularMarketTime"], bolge).date())
         return gun, float(k["regularMarketPrice"]), float(k["regularMarketChangePercent"])
     except Exception:  # kotasyon gelmezse günlük geçmişe bakılır
         pass
     # download() yerine: geçmiş indirilirken aynı anda güvenle çağrılabilsin.
-    seri = _dene(lambda: yf.Ticker(sembol).history(period="5d", interval="1d"))["Close"].dropna()
+    seri = dene(lambda: yf.Ticker(sembol).history(period="5d", interval="1d"))["Close"].dropna()
     gun = pd.Timestamp(seri.index[-1]).tz_localize(None).normalize()
     return gun, float(seri.iloc[-1]), float((seri.iloc[-1] / seri.iloc[-2] - 1) * 100)

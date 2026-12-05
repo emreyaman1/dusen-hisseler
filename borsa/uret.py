@@ -175,8 +175,7 @@ class Uretici:
     def _rakam_al(self, piyasa, kod):
         an, kayit = self._rakam.get((piyasa, kod), (None, {}))
         if an is None or self.saat() - an > 24 * 3600:
-            sembol = f"{kod}.IS" if piyasa == "tr" else kod
-            yeni = temel.rakamlar(sembol)
+            yeni = temel.rakamlar(piyasalar.sembol_yap(piyasa, kod))
             if yeni:
                 self._rakam[piyasa, kod] = (self.saat(), yeni)
                 kayit = yeni
@@ -378,7 +377,6 @@ def derle(piyasa, anlik, kayitli, endeks, liste_uzunlugu, bellek=None):
         "islem_gunu": f"{yerel_gun(en_yeni):%Y-%m-%d}",
         "gecikme_dk": max(gecikmeler, default=15),
         "gecmis_gunu": kayitli["son_gun"] if kayitli else None,
-        "grafik_surumu": kayitli["olusturma"] if kayitli else "",
         "endeks": endeks_bilgisi, "liste_uzunlugu": liste_uzunlugu,
         "listeler": {d: hesap.en_cok_dusenler(hisseler, d, liste_uzunlugu) for d in hesap.DONEMLER},
         "sektor_ortancalari": hesap.sektor_ortancalari(hisseler),

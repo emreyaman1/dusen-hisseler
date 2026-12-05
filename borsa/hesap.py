@@ -165,18 +165,6 @@ def duzeltilmemis_bolunme(kapanis, bolunmeler, tolerans=0.3):
     return bulunan
 
 
-def mini_grafik(kapanis, nokta=29):
-    """Son 3 ayın küçük çizgi grafiği için en fazla `nokta` kapanış (güncel fiyat hariç)."""
-    seri = kapanis.dropna()
-    if seri.empty:
-        return []
-    degerler = [float(x) for x in seri[seri.index >= referans_tarihi(seri.index[-1], "3a")]]
-    if len(degerler) > nokta:
-        adim = (len(degerler) - 1) / (nokta - 1)
-        degerler = [degerler[round(i * adim)] for i in range(nokta)]
-    return [float(f"{x:.5g}") for x in degerler]
-
-
 def en_cok_dusenler(hisseler, donem, adet):
     """Verilen dönemde en çok düşen hisselerin kodları (şüpheli veri hariç)."""
     adaylar = [

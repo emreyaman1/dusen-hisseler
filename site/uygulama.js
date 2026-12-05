@@ -5,7 +5,7 @@ const DONEM_CUMLE = {
   "1g": "Son 1 günde", "1h": "Son 1 haftada", "1a": "Son 1 ayda", "3a": "Son 3 ayda",
   "1y": "Son 1 yılda", "2y": "Son 2 yılda", "3y": "Son 3 yılda",
 };
-const UZUN = { "1y": 20, "2y": 40, "3y": 60 }; // uzun grafikte kullanılacak eski nokta sayısı
+const UZUN = new Set(["1y", "2y", "3y"]);
 const DAYANAK = { haber: "Habere dayanıyor", piyasa: "Piyasa geneli", belirsiz: "Neden belirsiz" };
 const GUVEN = { yuksek: "Güven: yüksek", orta: "Güven: orta", dusuk: "Güven: düşük" };
 const KAPALI_DAKIKA = 45; // güncelleme sırasında son işlem bundan eskiyse borsa kapalı sayılır
@@ -18,7 +18,8 @@ const GRUPLAR = [["piyasalar", "piyasa"], ["donemler", "donem"], ["gorunumler", 
 const durum = {
   piyasa: "tr", donem: "1g", gorunum: "kart", adet: "20",
   sektor: "", boyut: "", arama: "",
-  veri: {}, imza: {}, grafik: {}, baglanti: "", cizilecek: false,
+  veri: {}, imza: {}, baglanti: "", cizilecek: false,
+  grafikDonemi: {}, sonDonem: "", // kartta ayrıca seçilen grafik dönemi
   acik: new Set(), satir: "",
 };
 
@@ -59,62 +60,6 @@ function gecenSure(iso) {
   if (saniye < 3600) return `${Math.round(saniye / 60)} dk önce`;
   if (saniye < 48 * 3600) return `${Math.round(saniye / 3600)} saat önce`;
   return `${Math.round(saniye / 86400)} gün önce`;
-}
-
-/* ---------- mini grafik ---------- */
-
-function grafikVerisi(hisse, veri) {
-  const g = durum.grafik[veri.piyasa];
-  if (!g) return null;
-  const adet = UZUN[durum.donem];
-  if (!adet) {
-    const eski = g.kisa[hisse.kod];
-    return eski && { ad: "son 3 ay", noktalar: [...eski.map((v) => [v, ""]), [hisse.fiyat, ""]] };
-  }
-  const degerler = g.uzun[hisse.kod];
-  if (!degerler) return null;
-  const gunler = g.uzun_gunler.slice(-adet);
-  const noktalar = degerler.slice(-adet)
-    .map((v, i) => [v, new Date(gunler[i]).toLocaleDateString("tr-TR", { month: "short", year: "numeric" })])
-    .filter(([v]) => v !== null);
-  return { ad: `son ${DONEMLER[durum.donem].toLocaleLowerCase("tr-TR")}`, noktalar: [...noktalar, [hisse.fiyat, "şimdi"]] };
-}
-
-function grafik(hisse, veri) {
-  const secim = grafikVerisi(hisse, veri);
-  if (!secim || secim.noktalar.length < 2) return null;
-  const d = secim.noktalar.map(([v]) => v);
-  const NS = "http://www.w3.org/2000/svg";
-  const [en, boy] = [130, 40];
-  const enAz = Math.min(...d), enCok = Math.max(...d);
-  const x = (i) => (i / (d.length - 1)) * en;
-  const y = (v) => (enCok === enAz ? boy / 2 : boy - 3 - ((v - enAz) / (enCok - enAz)) * (boy - 6));
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${en} ${boy}`);
-  svg.setAttribute("class", d[d.length - 1] < d[0] ? "iner" : "cikar");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `Fiyat çizgisi, ${secim.ad}: ${para(d[0], veri.para)} düzeyinden ${para(d[d.length - 1], veri.para)} düzeyine`);
-  const cizgi = document.createElementNS(NS, "polyline");
-  cizgi.setAttribute("points", d.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" "));
-  const nokta = document.createElementNS(NS, "circle");
-  nokta.setAttribute("r", "4");
-  nokta.setAttribute("visibility", "hidden");
-  svg.append(cizgi, nokta);
-  const yazi = el("small", {}, secim.ad);
-  svg.addEventListener("pointermove", (olay) => {
-    const kutu = svg.getBoundingClientRect();
-    const i = Math.min(d.length - 1, Math.max(0, Math.round(((olay.clientX - kutu.left) / kutu.width) * (d.length - 1))));
-    nokta.setAttribute("cx", x(i));
-    nokta.setAttribute("cy", y(d[i]));
-    nokta.setAttribute("visibility", "visible");
-    const zaman = secim.noktalar[i][1];
-    yazi.textContent = `${zaman ? `${zaman}: ` : ""}${para(d[i], veri.para)}`;
-  });
-  svg.addEventListener("pointerleave", () => {
-    nokta.setAttribute("visibility", "hidden");
-    yazi.textContent = secim.ad;
-  });
-  return el("div", { class: "grafik" }, svg, yazi);
 }
 
 /* ---------- yapay zekâ görüşü ---------- */
@@ -160,7 +105,7 @@ function gorusKutusu(hisse, veri) {
       el("div", { class: "etiketler" }, el("span", { class: "etiket-baslik" }, "Yapay zekâ görüşü")),
       el("p", { class: "soluk" }, neden));
   }
-  const uzunDonem = durum.donem in UZUN;
+  const uzunDonem = UZUN.has(durum.donem);
   const uzunAna = uzunDonem && Boolean(g.uzun_vade);
   const omur = g.model === veri.yz.zeki_model ? veri.yz.zeki_gorus_saat : veri.yz.gecerlilik_saat;
   const yenilenecek = veri.yz.anahtar_var && !veri.yz.mesaj && sirada
@@ -209,15 +154,9 @@ function kart(hisse, sira, veri) {
         el("span", { class: "soluk" }, hisse.sektor)),
       el("div", { class: "sirket", title: hisse.ad }, hisse.ad),
       el("div", { class: "sayi-satiri" },
-        el("div", {},
-          el("span", { class: `degisim ${supheli ? "soluk" : renk(deger)}` }, supheli ? "şüpheli" : yuzde(deger)),
-          el("span", { class: "fiyat" }, para(hisse.fiyat, veri.para))),
-        grafik(hisse, veri)),
-      el("div", { class: "donem-seridi" }, ...Object.entries(DONEMLER).map(([d, ad]) =>
-        el("div", { class: d === durum.donem ? "secili" : "" },
-          el("span", {}, ad),
-          el("b", { class: hisse.supheli.includes(d) ? "soluk" : renk(hisse.degisim[d]), title: hisse.supheli.includes(d) ? "Bu dönemin verisi şüpheli" : null },
-            hisse.supheli.includes(d) ? "şüpheli" : yuzde(hisse.degisim[d])))))),
+        el("span", { class: `degisim ${supheli ? "soluk" : renk(deger)}` }, supheli ? "şüpheli" : yuzde(deger)),
+        el("span", { class: "fiyat" }, para(hisse.fiyat, veri.para))),
+      hisseGrafigi(hisse, veri)),
     gorusKutusu(hisse, veri));
 }
 
@@ -266,7 +205,8 @@ function tablo(liste, veri) {
       }));
     return acik
       ? [satir, el("tr", {}, el("td", { class: "acilan", colspan: 2 + Object.keys(DONEMLER).length },
-        el("div", {}, el("p", { class: "sirket-adi" }, h.ad), gorusKutusu(h, veri))))]
+        el("div", {}, el("p", { class: "sirket-adi" }, h.ad),
+          el("div", { class: "satir-grafik" }, hisseGrafigi(h, veri)), gorusKutusu(h, veri))))]
       : [satir];
   });
   return el("div", { class: "tablo-kap" }, el("table", {}, el("thead", {}, baslik), el("tbody", {}, ...satirlar)));
@@ -317,10 +257,15 @@ function uyarilar() {
 
 function ciz() {
   durum.cizilecek = false;
+  // Üstten dönem değiştirilince bütün grafikler o döneme döner.
+  if (durum.sonDonem !== durum.donem) {
+    durum.sonDonem = durum.donem;
+    durum.grafikDonemi = {};
+  }
   for (const [kimlik, alan] of GRUPLAR) {
     for (const dugme of $(kimlik).children) dugme.setAttribute("aria-pressed", String(dugme.dataset.deger === durum[alan]));
   }
-  $("donem-notu").hidden = !(durum.donem in UZUN);
+  $("donem-notu").hidden = !UZUN.has(durum.donem);
   const veri = durum.veri[durum.piyasa];
   uyarilar();
   canli();
@@ -355,6 +300,12 @@ function ciz() {
       supheli.map((h) => h.kod).join(", ")));
 }
 
+/* Liste ve açıksa büyük grafik penceresi birlikte yenilenir. */
+function yenidenCiz() {
+  ciz();
+  buyukGuncelle();
+}
+
 /* ---------- veri alma ---------- */
 
 async function getir(yol) {
@@ -373,15 +324,11 @@ async function yukle() {
     if (imza !== durum.imza[piyasa]) durum.cizilecek = true;
     durum.imza[piyasa] = imza;
     durum.veri[piyasa] = veri;
-    if (veri.hazir && veri.grafik_surumu && durum.grafik[piyasa]?.surum !== veri.grafik_surumu) {
-      durum.grafik[piyasa] = await getir(`veri/grafik_${piyasa}.json?s=${encodeURIComponent(veri.grafik_surumu)}`);
-      durum.cizilecek = true;
-    }
   } catch {
     durum.baglanti = "Veriye şu an ulaşılamıyor; yeniden deneniyor.";
   }
   // Açık bir seçim kutusu yeniden çizilirse kapanır; o sırada beklenir.
-  if (durum.cizilecek && !["sektor", "boyut", "adet"].includes(document.activeElement?.id)) ciz();
+  if (durum.cizilecek && !["sektor", "boyut", "adet"].includes(document.activeElement?.id)) yenidenCiz();
   else { uyarilar(); canli(); }
 }
 
@@ -420,6 +367,7 @@ function basla() {
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) dongu(); });
   setInterval(canli, 15000);
+  buyukKur();
   ciz();
   dongu();
 }

@@ -113,7 +113,7 @@ class Endeks(unittest.TestCase):
         gunler = pd.to_datetime(["2026-12-01", "2026-12-04"]).tz_localize("Europe/Istanbul")
         ticker = mock.Mock(info=info)
         ticker.history.return_value = pd.DataFrame({"Close": kapanislar}, index=gunler)
-        with mock.patch.object(piyasalar.yf, "Ticker", return_value=ticker),                 mock.patch.object(piyasalar, "_dene", lambda is_: is_()):
+        with mock.patch.object(piyasalar.yf, "Ticker", return_value=ticker),                 mock.patch.object(piyasalar, "dene", lambda is_: is_()):
             return piyasalar.endeks_anlik("tr")
 
     def test_gunluk_degisim_kotasyondan_alinir(self):

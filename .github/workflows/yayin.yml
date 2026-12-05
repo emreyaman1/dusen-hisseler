@@ -47,6 +47,13 @@ jobs:
           path: onbellek_zeki
           key: zeki-yayin-okur-${{ github.run_id }}  # bu adla kayıt yapılmaz; en yeni zeki- gelir
           restore-keys: zeki-
+      - name: Grafik geçmişini getir
+        id: grafik
+        uses: actions/cache/restore@v6
+        with:
+          path: onbellek_grafik
+          key: grafik-okur-${{ github.run_id }}  # bu adla kayıt yapılmaz; en yeni grafik- gelir
+          restore-keys: grafik-
       - name: Siteyi güncel veriyle hazırla
         run: python -m borsa.yayin
         env:
@@ -58,6 +65,15 @@ jobs:
         with:
           path: onbellek
           key: durum2-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Grafik geçmişini sakla
+        # Dosyalar büyük olduğundan yalnız değiştiyse kaydedilir (günde birkaç kez).
+        if: >-
+          ${{ !cancelled() && hashFiles('onbellek_grafik/*.json') != '' &&
+          steps.grafik.outputs.cache-matched-key != format('grafik-{0}', hashFiles('onbellek_grafik/*.json')) }}
+        uses: actions/cache/save@v6
+        with:
+          path: onbellek_grafik
+          key: grafik-${{ hashFiles('onbellek_grafik/*.json') }}
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
