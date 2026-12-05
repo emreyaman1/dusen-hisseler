@@ -1,6 +1,10 @@
 {
   "liste_uzunlugu": 20,
   "yayin": { "tur_basina_paket": 6, "sure_siniri_dk": 6 },
+  "zeki": {
+    "sure_dk": 110, "basaridan_sonra_dk": 20, "en_cok_paket": 6, "tek_bekleme_dk": 30,
+    "mesgul_bekleme_dk": 5, "baglanti_bekleme_dk": 2, "kota_bekleme_dk": 30
+  },
   "piyasalar": {
     "tr": { "min_gunluk_islem": 10000000 },
     "us": { "min_piyasa_degeri": 10000000000, "min_gunluk_islem": 5000000 }

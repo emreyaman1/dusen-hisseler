@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from borsa import dosya, gemini, haberler, hesap, piyasalar, referans, temel, uret, yayin
+from borsa import dosya, gemini, haberler, hesap, piyasalar, referans, temel, uret, yayin, zeki
 
 ANAHTAR = "gizli-deneme-anahtari"
 
@@ -24,8 +24,8 @@ def anlik(piyasa, ayar):
 
 
 class SahteAnalist(gemini.Analist):
-    def __init__(self):
-        super().__init__(ANAHTAR, ["model-x"], 0, saat=lambda: 5000.0)
+    def __init__(self, model="model-x"):
+        super().__init__(ANAHTAR, [model], 0, saat=lambda: 5000.0)
         self.istemler = []
 
     def sor(self, istem):
@@ -33,7 +33,7 @@ class SahteAnalist(gemini.Analist):
         kodlar = re.findall(r'"kod": "(\w+)"', istem)
         return [{"kod": k, "ozet": "Özet.", "nedenler": [], "dayanak": "piyasa", "guven": "dusuk",
                  "haberler": [], "dikkat": "d", "uzun_vade": "", "uzun_guven": "dusuk",
-                 "uzun_haberler": []} for k in kodlar], "model-x"
+                 "uzun_haberler": []} for k in kodlar], self.modeller[0]
 
 
 class Sira(unittest.TestCase):
@@ -115,6 +115,21 @@ class YayinTuru(unittest.TestCase):
         self.assertEqual(ikinci.analist.istemler, [])  # görüşler hâlâ geçerli
         self.assertEqual(len(ikinci.istekler), 2)
         self.assertEqual(sorted(self.oku("us.json")["gorusler"]), ["AAA", "BBB"])
+
+    def test_en_zeki_modelin_gorusu_yedegin_yerine_gecer(self):
+        ayarlar = dosya.ayarlari_oku()
+        zeki_model = ayarlar["yapay_zeka"]["zeki_model"]
+        zeki_klasoru = self.kok / "onbellek_zeki"
+        yayin.calistir(self.uretici(), self.hedef, 6, 5, zeki_klasoru)  # önce yedek model yazar
+        self.assertEqual(self.oku("tr.json")["gorusler"]["AAA"]["model"], "model-x")
+        sabirli = uret.Uretici(ayarlar, self.kok / "veri", zeki_klasoru, SahteAnalist(zeki_model),
+                               yaz=lambda m: None, saat=lambda: self.an)
+        self.assertEqual(zeki.calis(sabirli, 6), 4)  # iki borsada ikişer hisse
+        self.assertEqual(len(sabirli.analist.istemler), 2)
+        sonraki = self.uretici()
+        yayin.calistir(sonraki, self.hedef, 6, 5, zeki_klasoru)
+        self.assertEqual(self.oku("tr.json")["gorusler"]["AAA"]["model"], zeki_model)
+        self.assertEqual(sonraki.analist.istemler, [])  # zeki görüş geçerliyken yedeğe sorulmaz
 
     def test_paket_siniri(self):
         uretici = self.uretici()

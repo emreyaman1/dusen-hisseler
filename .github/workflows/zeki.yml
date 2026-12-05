@@ -1,0 +1,45 @@
+name: En zeki modelden görüş al
+
+# En zeki model sık sık meşguldür; bu iş onu 2 saate kadar sabırla bekler ve fiyat
+# yayınını geciktirmez. Aldığı görüşleri bir sonraki yayın işi siteye koyar.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zeki
+  cancel-in-progress: false
+
+jobs:
+  sor:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 135
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Önceki görüşleri geri getir
+        uses: actions/cache/restore@v6
+        with:
+          path: onbellek_zeki
+          key: zeki-${{ github.run_id }}
+          restore-keys: zeki-
+      - name: En zeki modele sabırla sor
+        run: python -m borsa.zeki
+        env:
+          # Anahtar depoda değil, GitHub'ın gizli kasasındadır.
+          borsa_API_KEY: ${{ secrets.borsa_API_KEY }}
+      - name: Görüşleri sakla
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v6
+        with:
+          path: onbellek_zeki
+          key: zeki-${{ github.run_id }}-${{ github.run_attempt }}

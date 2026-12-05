@@ -13,6 +13,7 @@ import time
 import requests
 
 ADRES = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+ADRES_AKIS = "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
 ANAHTAR_ADLARI = ("borsa_API_KEY", "BORSA_API_KEY", "GEMINI_API_KEY")
 ZAMAN_ASIMI = 240  # saniye; uzun düşünen model bir paketi dakikalarca yazabilir
 
@@ -245,15 +246,17 @@ class Analist:
                 self.kapali[model] = self.saat() + 10 * 60
         raise YzHatasi(self.hata or "Gemini'den görüş alınamadı.")
 
-    def _istek(self, model, istem):
+    def _govde(self, model, istem):
         ayar = {"responseMimeType": "application/json", "responseSchema": SEMA}
         if model in self.dusunme:
             ayar["thinkingConfig"] = {"thinkingLevel": self.dusunme[model]}
+        return {"contents": [{"role": "user", "parts": [{"text": istem}]}], "generationConfig": ayar}
+
+    def _istek(self, model, istem):
         return self.oturum.post(
             ADRES.format(model=model),
             headers={"x-goog-api-key": self.anahtar},
-            json={"contents": [{"role": "user", "parts": [{"text": istem}]}],
-                  "generationConfig": ayar},
+            json=self._govde(model, istem),
             timeout=ZAMAN_ASIMI,
         )
 
@@ -261,3 +264,79 @@ class Analist:
     def _metni_coz(govde):
         parcalar = govde["candidates"][0]["content"]["parts"]
         return json.loads("".join(p.get("text", "") for p in parcalar if not p.get("thought")))
+
+
+class SabirliAnalist(Analist):
+    """Yalnız en zeki modele sorar; meşgulse süre dolana kadar bekleyip yeniden dener.
+
+    En zeki model sık sık "çok talep var" der, cevabı da dakikalar sürebilir. Cevap
+    parça parça (akışla) alınır ve ara düşünce notları istenir; böylece model uzun
+    düşünürken bağlantı sessiz kalmaz. `ayar` içindeki süreler dakikadır.
+    """
+
+    def __init__(self, anahtar, model, ayar, dusunme=None, oturum=None, saat=time.time,
+                 uyu=time.sleep, yaz=lambda mesaj: None):
+        super().__init__(anahtar, [model], 0, oturum, saat, uyu, yaz, dusunme)
+        self.ayar = ayar
+        self.bitis = saat() + ayar["sure_dk"] * 60
+
+    def hazir(self):
+        return super().hazir() and self.saat() < self.bitis
+
+    def sor(self, istem):
+        if not self.anahtar:
+            raise YzHatasi(self.hata)
+        model, deneme = self.modeller[0], 0
+        while self.hazir():
+            deneme += 1
+            basla = self.saat()
+            durum, cevap = self._dene(model, istem)
+            self.yaz(f"  {model}: {deneme}. deneme, sonuç {durum}, {self.saat() - basla:.0f} sn")
+            if durum == 200:
+                self.hata = None
+                # İlk cevaptan sonra uzun beklenmez; alınan görüşler sitede erken görünsün.
+                self.bitis = min(self.bitis, self.saat() + self.ayar["basaridan_sonra_dk"] * 60)
+                return cevap, model
+            if durum in (400, 401, 403, 404):
+                self.kapali[model] = float("inf")
+                self.hata = f"Gemini isteği reddetti (hata {durum})."
+                raise YzHatasi(self.hata)
+            bekle = self.ayar[{429: "kota_bekleme_dk", "bağlantı": "baglanti_bekleme_dk"}
+                              .get(durum, "mesgul_bekleme_dk")]
+            self.uyu(max(0, min(bekle * 60, self.bitis - self.saat())))
+        raise YzHatasi("En zeki model ayrılan süre içinde cevap vermedi.")
+
+    def _dene(self, model, istem):
+        """(durum, cevap): durum 200, bir hata kodu, "bağlantı", "bozuk" ya da "süre"."""
+        govde = self._govde(model, istem)
+        if "thinkingConfig" in govde["generationConfig"]:
+            govde["generationConfig"]["thinkingConfig"]["includeThoughts"] = True
+        bekle = max(30, min(self.ayar["tek_bekleme_dk"] * 60, self.bitis - self.saat()))
+        try:
+            cevap = self.oturum.post(
+                ADRES_AKIS.format(model=model), headers={"x-goog-api-key": self.anahtar},
+                json=govde, stream=True, timeout=(30, bekle))
+            try:
+                if cevap.status_code != 200:
+                    return cevap.status_code, None
+                return self._akisi_oku(cevap)
+            finally:
+                cevap.close()
+        except requests.RequestException:
+            return "bağlantı", None
+
+    def _akisi_oku(self, cevap):
+        parcalar = []
+        try:
+            for satir in cevap.iter_lines():
+                if satir.startswith(b"data:"):
+                    govde = json.loads(satir[5:].decode("utf-8"))
+                    if "error" in govde:
+                        return govde["error"].get("code", "bozuk"), None
+                    for aday in govde.get("candidates", [])[:1]:
+                        parcalar += aday.get("content", {}).get("parts", [])
+                if self.saat() > self.bitis + 5 * 60:
+                    return "süre", None
+            return 200, self._metni_coz({"candidates": [{"content": {"parts": parcalar}}]})
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            return "bozuk", None

@@ -74,6 +74,65 @@ class TavsiyeYok(unittest.TestCase):
         self.assertTrue(uret.gorus_gerekli(kayit, {"degisim": {"1g": -9.0}}, ayar, simdi))
 
 
+class Akis:
+    """Akışlı cevabın yerine geçen sahte."""
+
+    def __init__(self, durum, kayitlar=()):
+        self.status_code = durum
+        parcalar = [{"thought": True, "text": "düşünüyorum"}, {"text": json.dumps(list(kayitlar))}]
+        self.satirlar = [b"data: " + json.dumps(
+            {"candidates": [{"content": {"parts": [p]}}]}).encode() for p in parcalar]
+
+    def iter_lines(self):
+        return iter(self.satirlar)
+
+    def close(self):
+        pass
+
+
+class Sabir(unittest.TestCase):
+    AYAR = {"sure_dk": 110, "basaridan_sonra_dk": 20, "tek_bekleme_dk": 30,
+            "mesgul_bekleme_dk": 5, "baglanti_bekleme_dk": 2, "kota_bekleme_dk": 30}
+
+    def kur(self, *cevaplar):
+        self.an = 0.0
+        self.beklemeler = []
+
+        def uyu(sn):
+            self.beklemeler.append(sn)
+            self.an += sn
+
+        oturum = Oturum(*cevaplar)
+        return gemini.SabirliAnalist("gizli-deger", "zeki", self.AYAR, {"zeki": "high"}, oturum,
+                                     saat=lambda: self.an, uyu=uyu), oturum
+
+    def test_mesgulse_bekleyip_yeniden_dener(self):
+        analist, oturum = self.kur(Akis(503), requests.ConnectionError(), Akis(200, [1]))
+        self.assertEqual(analist.sor("soru"), ([1], "zeki"))
+        self.assertEqual(self.beklemeler, [300, 120])
+        adres, ayrinti = oturum.istekler[-1]
+        self.assertIn("streamGenerateContent", adres)
+        self.assertNotIn("gizli-deger", adres)
+        self.assertEqual(ayrinti["json"]["generationConfig"]["thinkingConfig"],
+                         {"thinkingLevel": "high", "includeThoughts": True})
+        self.assertLessEqual(analist.bitis - self.an, 20 * 60)  # ilk cevaptan sonra süre kısalır
+
+    def test_iki_saate_yakin_sure_dolunca_birakir(self):
+        analist, oturum = self.kur(*[Akis(503) for _ in range(40)])
+        with self.assertRaises(gemini.YzHatasi):
+            analist.sor("soru")
+        self.assertEqual(self.an, 110 * 60)
+        self.assertEqual(len(oturum.istekler), 22)
+        self.assertFalse(analist.hazir())
+
+    def test_reddedilirse_beklemez(self):
+        analist, _ = self.kur(Akis(403))
+        with self.assertRaises(gemini.YzHatasi):
+            analist.sor("soru")
+        self.assertEqual(self.beklemeler, [])
+        self.assertFalse(analist.hazir())
+
+
 class SirketRakamlari(unittest.TestCase):
     BILGI = {"currency": "TRY", "financialCurrency": "TRY", "trailingPE": 5.25, "priceToBook": 0.8,
              "profitMargins": 0.123, "freeCashflow": 353249984, "numberOfAnalystOpinions": 2,

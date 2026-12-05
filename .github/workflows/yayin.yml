@@ -41,6 +41,12 @@ jobs:
           path: onbellek
           key: durum2-${{ github.run_id }}
           restore-keys: durum2-
+      - name: En zeki modelin görüşlerini getir
+        uses: actions/cache/restore@v6
+        with:
+          path: onbellek_zeki
+          key: zeki-yayin-okur-${{ github.run_id }}  # bu adla kayıt yapılmaz; en yeni zeki- gelir
+          restore-keys: zeki-
       - name: Siteyi güncel veriyle hazırla
         run: python -m borsa.yayin
         env:

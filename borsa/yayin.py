@@ -19,6 +19,7 @@ from pathlib import Path
 from . import dosya, gemini, hesap, piyasalar, referans, uret
 
 SITE = dosya.KOK / "site"
+ZEKI_ONBELLEK = dosya.KOK / "onbellek_zeki"  # sabırlı görevin (borsa.zeki) yazdıkları
 SAYFALAR = ("index.html", "stil.css", "uygulama.js")
 GORUS_SAKLAMA = timedelta(days=3)  # listeden çıkan hissenin görüşü sonsuza dek tutulmaz
 ESKI_VERI = "Fiyat verisi son denemede alınamadı; eldeki son veri gösteriliyor."
@@ -135,12 +136,40 @@ def eski_gorusleri_at(uretici, simdi=None):
             del gorusler[kod]
 
 
-def calistir(uretici, hedef, en_cok_paket, sure_dk):
+def zeki_gorusleri_kat(uretici, klasor):
+    """Sabırlı görevin en zeki modelden aldığı görüşleri yerine koyar.
+
+    Daha yeni olan zeki görüş her zaman alınır. Daha eski olsa da hâlâ geçerliyse
+    (süresi dolmamış ve fiyat belirgin biçimde daha düşmemiş) diğer modelin
+    yazdığının yerine geçer.
+    """
+    katilan = 0
+    for piyasa, veri in uretici.veri.items():
+        zeki = dosya.json_oku(Path(klasor) / f"gorus_{piyasa}.json", {})
+        hisseler = {h["kod"]: h for h in veri["hisseler"]}
+        gorusler = uretici.gorusler[piyasa]
+        for kod, yeni in zeki.items():
+            eski = gorusler.get(kod)
+            if eski == yeni:
+                continue
+            if (not eski or eski["zaman"] <= yeni["zaman"]
+                    or (eski.get("model") != yeni.get("model") and kod in hisseler
+                        and not uret.gorus_gerekli(yeni, hisseler[kod], uretici.yz))):
+                gorusler[kod] = yeni
+                katilan += 1
+        if zeki:
+            dosya.json_yaz(uretici.onbellek / f"gorus_{piyasa}.json", gorusler)
+    return katilan
+
+
+def calistir(uretici, hedef, en_cok_paket, sure_dk, zeki_onbellek=None):
     """Bir güncelleme turu. Site yazıldıysa 0, hiç veri yoksa 1 döndürür."""
     durum_yolu = uretici.onbellek / "durum.json"
     uretici.durumu_yukle(dosya.json_oku(durum_yolu, {}))
-    eski_gorusleri_at(uretici)
     verileri_guncelle(uretici)
+    if zeki_onbellek:
+        uretici.gunluk(f"en zeki modelden {zeki_gorusleri_kat(uretici, zeki_onbellek)} görüş eklendi")
+    eski_gorusleri_at(uretici)
     alinan = gorusleri_al(uretici, en_cok_paket, sure_dk)
     dosya.json_yaz(durum_yolu, uretici.durum())
     yazilan = site_yaz(uretici, hedef)
@@ -163,13 +192,15 @@ def main(argv=None):
     ayristirici = argparse.ArgumentParser(description="Siteyi güncel veriyle hazırlar.")
     ayristirici.add_argument("--cikti", type=Path, default=dosya.KOK / "yayin")
     ayristirici.add_argument("--onbellek", type=Path, default=dosya.KOK / "onbellek")
+    ayristirici.add_argument("--zeki-onbellek", type=Path, default=ZEKI_ONBELLEK)
     ayristirici.add_argument("--en-cok-paket", type=int, default=ayar["tur_basina_paket"],
                              help="bu turda Gemini'ye en çok kaç istek gitsin (0: hiç)")
     secenek = ayristirici.parse_args(argv)
     uretici = uretici_kur(ayarlar, secenek.onbellek)
     if not uretici.analist.anahtar:
         yaz(uretici.analist.hata)
-    return calistir(uretici, secenek.cikti, secenek.en_cok_paket, ayar["sure_siniri_dk"])
+    return calistir(uretici, secenek.cikti, secenek.en_cok_paket, ayar["sure_siniri_dk"],
+                    secenek.zeki_onbellek)
 
 
 if __name__ == "__main__":

@@ -20,13 +20,18 @@ bağlantıları bulunur. Site bütünüyle GitHub'da çalışır; bir bilgisayar
 - **İnternette arama yapamaz.** Gemini'nin kendi web araması ücretli olduğundan kullanılmıyor.
 - **Hangi hisseler açıklanır:** her dönemin en çok düşen 20 hissesi ile en büyük 100 şirket içinde
   1 ayda, 3 ayda ve 1 yılda en çok düşen 10'ar hisse.
+- **İki aşama:** yayın işi hızlı modellerle (Gemini 3.8 Flash, hakkı dolunca Flash Lite) hemen
+  yazar. Ayrı bir iş en zeki modele (Gemini 4 Hydrogen) sorar; model meşgulse 2 saate kadar
+  bekleyip yeniden dener. Gelen açıklama diğerinin yerine geçer ve fiyat belirgin biçimde daha
+  düşmedikçe 24 saat korunur. Her açıklamanın üstünde hangi modelin yazdığı görünür.
 
 ## Veriler ne kadar güncel
 
 | Ne | Ne sıklıkla | Not |
 |---|---|---|
 | Düşenler listesi | Hafta içi borsa saatlerinde yaklaşık 10 dakikada, diğer zamanlarda saatte bir | GitHub zamanlanmış işleri geciktirebilir ya da atlayabilir; Borsa İstanbul fiyatı ayrıca yaklaşık 15 dakika gecikmelidir |
-| Yapay zekâ açıklaması | Yaklaşık 2 saatte bir yenilenmeye çalışılır | Gemini 3.8 Flash, hakkı dolunca Flash Lite |
+| Yapay zekâ açıklaması (hızlı model) | Yaklaşık 2 saatte bir yenilenmeye çalışılır | Kota ya da yoğunluk geciktirebilir |
+| Yapay zekâ açıklaması (en zeki model) | Yaklaşık 3 saatte bir denenir, 24 saat geçerli | Hepsine bir günde sıra gelmeyebilir |
 | Şirket rakamları | En çok günde bir | Yahoo Finance |
 | Geçmiş fiyatlar (3 yıl) | Günde bir | |
 
@@ -75,6 +80,8 @@ Anahtar eklenmeden de site çalışır; yalnız görüşler görünmez.
 - **Gemini kotası sınırlıdır.** Site kendine saatte 30, günde 300 istek sınırı koyar (her istek
   en çok 12 hisse). Google'ın ücretsiz hakkı bundan düşük olabilir. Ücretsiz katmanda gönderilen içerik Google ürünlerini geliştirmek için
   kullanılabilir; gönderilen yalnızca herkese açık fiyat, şirket ve haber bilgisidir.
+- **GitHub zamanlanmış işleri seyrek çalıştırabilir.** İlk gece saatte bir ayarlı iş 8,5 saatte
+  yalnız bir kez kendiliğinden çalıştı. **Actions** sekmesinden elle de başlatılabilir.
 - **Zamanlanmış işler durabilir.** GitHub, 60 gün hiç hareket olmayan herkese açık depolarda
   zamanlanmış işleri kapatır; **Actions** sekmesinden yeniden açılır.
 
@@ -88,6 +95,7 @@ Anahtar eklenmeden de site çalışır; yalnız görüşler görünmez.
 | GitHub işi | Ne yapar |
 |---|---|
 | Siteyi güncelle ve yayınla | Fiyatları çeker, sıradaki görüşleri alır, siteyi GitHub Pages'e koyar |
+| En zeki modelden görüş al | En zeki modeli sabırla bekler; aldıklarını bir sonraki yayın siteye koyar |
 | Geçmiş fiyatları yenile | Günde bir 3 yıllık geçmişten `veri/` klasörünü günceller |
 | Testler | Kod her değiştiğinde otomatik denetim |
 
@@ -128,5 +136,6 @@ borsa/temel.py      şirket rakamları (Yahoo)
 borsa/gemini.py     yapay zekâ açıklaması
 borsa/uret.py       hepsini birleştirir
 borsa/yayin.py      sitenin hazır dosyalarını üretir
+borsa/zeki.py       en zeki modeli sabırla bekleyen ayrı iş
 site/               ekranda görünen sayfa
 ```
