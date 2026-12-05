@@ -4,7 +4,7 @@ from datetime import date
 
 import requests
 
-from borsa import dosya, gemini, haberler, temel, uret
+from borsa import dosya, gemini, haberler, tavsiye, temel, uret, yayin
 
 RSS = """<?xml version="1.0"?><rss><channel>
 <item><title>Eski haber - Gazete</title><link>https://ornek.test/1</link>
@@ -63,6 +63,54 @@ class TavsiyeYok(unittest.TestCase):
         kayit = {"kod": "A", "ozet": "Açıklama.", "puan": 9, "artilar": ["alın"]}
         sonuc = gemini.sonucu_dogrula([kayit], {"A": 2})["A"]
         self.assertFalse({"puan", "artilar", "eksiler", "puan_gerekcesi"} & set(sonuc))
+
+    def test_tavsiyeye_benzer_cumle_yayimlanmaz(self):
+        kayit = {"kod": "A", "ozet": "Zarar açıklandı. Analistlerin hedef fiyat indirimi sürüyor.",
+                 "nedenler": ["Aracı kurum hisse tavsiye notunu düşürdü.", "Satışlar geriledi."],
+                 "uzun_vade": "Hissenin uzun vadede ucuz kalmaya devam ettiği belirtilmiştir.",
+                 "uzun_guven": "orta", "uzun_haberler": [1], "dikkat": "Borç durumuna bakın."}
+        sonuc = gemini.sonucu_dogrula([kayit], {"A": 2})["A"]
+        self.assertEqual(sonuc["ozet"], "Zarar açıklandı.")
+        self.assertEqual(sonuc["nedenler"], ["Satışlar geriledi."])
+        self.assertEqual((sonuc["uzun_vade"], sonuc["uzun_haberler"]), ("", []))
+        self.assertEqual(sonuc["dikkat"], "Borç durumuna bakın.")
+        yalniz = {"kod": "A", "ozet": "Hisse için alım fırsatı doğdu."}
+        self.assertEqual(gemini.sonucu_dogrula([yalniz], {"A": 2}), {})
+
+    def test_olay_anlatan_cumle_silinmez(self):
+        for cumle in ("Tüketiciler daha ucuz ürünlere yöneldi.",
+                      "Kredi derecelendirme kuruluşu şirketin notunu indirdi.",
+                      "Şirket Rekabet Kurumu'ndan satın alma onayı aldı.",
+                      "FDA danışma kurulunun tavsiyesi bekleniyor."):
+            self.assertEqual(tavsiye.ayikla(cumle), cumle)
+
+    def test_tavsiye_basligi_suzulur(self):
+        for baslik in ("ASELS için hedef fiyat açıklandı", "VESTEL HEDEF FİYATI düştü: Tavsiye TUT",
+                       "Should You Buy Nvidia Shares?", "Needham cuts price target to $127",
+                       "Goldman Sachs Just Called Micron Stock a Buy",
+                       "T-Mobile Shares Fall After Wells Fargo Downgrade",
+                       "Is Nike Stock a Bargain Heading Into 2027?"):
+            self.assertTrue(tavsiye.baslik_uygunsuz(baslik), baslik)
+        for baslik in ("Salesforce to buy Informatica for $8 billion", "Chip stocks sell-off deepens",
+                       "Moody's downgrades Nike as China sales tumble",
+                       "CEO sells $460,935 in stock", "Fitch Ratings, ZOREN kredi notunu güncelledi"):
+            self.assertFalse(tavsiye.baslik_uygunsuz(baslik), baslik)
+        rss = RSS.replace("Yeni haber", "Yeni haber: hedef fiyat yükseldi")
+        self.assertEqual([h["baslik"] for h in haberler.ayristir(rss)], ["Eski haber"])
+
+    def test_saklanan_uygunsuz_gorus_silinir_ve_basliklar_suzulur(self):
+        zaman = uret.datetime.now(uret.timezone.utc).isoformat()
+        kotu = {"ozet": "Hedef fiyat indirildi.", "zaman": zaman}
+        iyi = {"ozet": "Zarar açıklandı.", "zaman": zaman,
+               "haberler": [{"baslik": "Zarar büyüdü"}, {"baslik": "Hedef fiyat açıklandı"}]}
+
+        class Uretici:
+            gorusler = {"tr": {"KOTU": kotu, "IYI": iyi}}
+
+        yayin.eski_gorusleri_at(Uretici)
+        self.assertEqual(list(Uretici.gorusler["tr"]), ["IYI"])
+        self.assertEqual(tavsiye.basliklari_sade(iyi)["haberler"], [{"baslik": "Zarar büyüdü"}])
+        self.assertEqual(len(iyi["haberler"]), 2)  # saklanan kayıt değişmez
 
     def test_zeki_modelin_gorusu_daha_uzun_tutulur(self):
         ayar = dosya.ayarlari_oku()["yapay_zeka"]

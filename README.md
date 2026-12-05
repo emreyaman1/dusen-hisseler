@@ -17,6 +17,9 @@ bağlantıları bulunur. Site bütünüyle GitHub'da çalışır; bir bilgisayar
   temel rakamları (F/K, PD/DD, kârlılık, borç, nakit gibi). Aynı rakamlar sayfada gösterilir.
 - **Bilerek yapılmayan:** puan, "al/sat/tut", "ucuz/pahalı" değerlendirmesi, hedef fiyat. Analist
   hedef fiyatları ve al/sat ortalamaları da alınmaz.
+- **Süzgeç:** hedef fiyat, al/sat tavsiyesi ya da analist notu taşıyan haber başlıkları modele
+  verilmez ve sayfada gösterilmez; modelin yazdığı bu tür cümleler de silinir. Süzgeç sözcük
+  kalıplarına dayanır, her ifadeyi yakalayamayabilir.
 - **İnternette arama yapamaz.** Gemini'nin kendi web araması ücretli olduğundan kullanılmıyor.
 - **Hangi hisseler açıklanır:** her dönemin en çok düşen 20 hissesi ile en büyük 100 şirket içinde
   1 ayda, 3 ayda ve 1 yılda en çok düşen 10'ar hisse.
@@ -134,6 +137,7 @@ borsa/hesap.py      dönem değişimleri, sıralama, şüpheli veri
 borsa/haberler.py   haber başlıkları (Google Haberler)
 borsa/temel.py      şirket rakamları (Yahoo)
 borsa/gemini.py     yapay zekâ açıklaması
+borsa/tavsiye.py    tavsiyeye benzeyen cümle ve başlıkları süzer
 borsa/uret.py       hepsini birleştirir
 borsa/yayin.py      sitenin hazır dosyalarını üretir
 borsa/zeki.py       en zeki modeli sabırla bekleyen ayrı iş

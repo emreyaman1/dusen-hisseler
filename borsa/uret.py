@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from . import dosya, gemini, haberler, hesap, piyasalar, referans, temel
+from . import dosya, gemini, haberler, hesap, piyasalar, referans, tavsiye, temel
 
 
 def simdi_iso():
@@ -167,7 +167,9 @@ class Uretici:
                 if eski:
                     self._eski_haber[anahtar] = (self.saat(), eski)
             gorulen = {n["baslik"].casefold() for n in yakin}
-            eski = [n for n in eski if n["baslik"].casefold() not in gorulen]
+            # Saklanan eski başlıklar süzgeç eklenmeden önce toplanmış olabilir.
+            eski = [n for n in eski if n["baslik"].casefold() not in gorulen
+                    and not tavsiye.baslik_uygunsuz(n["baslik"])]
         return yakin, eski
 
     def _rakam_al(self, piyasa, kod):
@@ -275,9 +277,11 @@ class Uretici:
             if not veri:
                 return None
             sonuc = dict(veri)
+            kayitli = self.gorusler[piyasa]
             sonuc["gorusler"] = {
-                h["kod"]: self.gorusler[piyasa][h["kod"]]
-                for h in veri["hisseler"] if h["kod"] in self.gorusler[piyasa]
+                h["kod"]: tavsiye.basliklari_sade(kayitli[h["kod"]])
+                for h in veri["hisseler"]
+                if h["kod"] in kayitli and not tavsiye.gorus_uygunsuz(kayitli[h["kod"]])
             }
             mesaj = self.analist.hata
             if not mesaj and not self.kota_var():

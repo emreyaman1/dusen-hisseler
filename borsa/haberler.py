@@ -6,6 +6,8 @@ from email.utils import parsedate_to_datetime
 
 import requests
 
+from . import tavsiye
+
 ADRES = "https://news.google.com/rss/search"
 
 _SIRKET_EKLERI = re.compile(
@@ -42,7 +44,8 @@ def ayristir(xml, sirala=True):
             tarih = parsedate_to_datetime(oge.findtext("pubDate")).astimezone(timezone.utc)
         except (TypeError, ValueError):
             continue
-        if baslik and baglanti.startswith("https://"):
+        # Hedef fiyat ya da al/sat tavsiyesi taşıyan başlık ne modele verilir ne gösterilir.
+        if baslik and baglanti.startswith("https://") and not tavsiye.baslik_uygunsuz(baslik):
             haberler.append({
                 "baslik": baslik, "kaynak": kaynak, "baglanti": baglanti,
                 "tarih": tarih.strftime("%Y-%m-%d"),

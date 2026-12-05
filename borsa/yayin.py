@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import dosya, gemini, hesap, piyasalar, referans, uret
+from . import dosya, gemini, hesap, piyasalar, referans, tavsiye, uret
 
 SITE = dosya.KOK / "site"
 ZEKI_ONBELLEK = dosya.KOK / "onbellek_zeki"  # sabırlı görevin (borsa.zeki) yazdıkları
@@ -130,9 +130,11 @@ def site_yaz(uretici, hedef):
 
 
 def eski_gorusleri_at(uretici, simdi=None):
+    """Süresi geçen ve tavsiyeye benzer ifade taşıyan görüşleri siler; yeniden sorulurlar."""
     sinir = (simdi or datetime.now(timezone.utc)) - GORUS_SAKLAMA
     for piyasa, gorusler in uretici.gorusler.items():
-        for kod in [k for k, g in gorusler.items() if datetime.fromisoformat(g["zaman"]) < sinir]:
+        for kod in [k for k, g in gorusler.items()
+                    if datetime.fromisoformat(g["zaman"]) < sinir or tavsiye.gorus_uygunsuz(g)]:
             del gorusler[kod]
 
 
@@ -150,7 +152,8 @@ def zeki_gorusleri_kat(uretici, klasor):
         gorusler = uretici.gorusler[piyasa]
         for kod, yeni in zeki.items():
             eski = gorusler.get(kod)
-            if eski == yeni:
+            # Uygunsuz görüş alınmaz; yoksa her turda yerine yazılıp yeniden silinirdi.
+            if eski == yeni or tavsiye.gorus_uygunsuz(yeni):
                 continue
             if (not eski or eski["zaman"] <= yeni["zaman"]
                     or (eski.get("model") != yeni.get("model") and kod in hisseler
