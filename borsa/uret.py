@@ -33,13 +33,13 @@ def eksik_is_gunu(son_gun, gun):
     return max(int(np.busday_count(ilk.date(), pd.Timestamp(gun).date())), 0)
 
 
-def gorus_gerekli(kayit, hisse, ayar, simdi=None, ana_model_acik=True):
+def gorus_gerekli(kayit, hisse, ayar, simdi=None):
     """Bu hisse için yeni görüş istenmeli mi?
 
-    En zeki (ilk sıradaki) modelin yazdığı görüş, o modelin hakkı dolmuşken daha
-    uzun süre tutulur; üzerine daha zayıf bir modelin görüşü yazılmasın.
+    En zeki modelin yazdığı görüş daha uzun süre tutulur; üzerine daha zayıf bir
+    modelin görüşü hemen yazılmasın.
     """
-    if not kayit or "puan" not in kayit:
+    if not kayit:
         return True
     eski, yeni = kayit.get("degisim_1g"), hisse["degisim"].get("1g")
     # Fiyat görüş alındıktan sonra belirgin biçimde daha da düştüyse yenile.
@@ -47,8 +47,8 @@ def gorus_gerekli(kayit, hisse, ayar, simdi=None, ana_model_acik=True):
         return True
     simdi = simdi or datetime.now(timezone.utc)
     yas = (simdi - datetime.fromisoformat(kayit["zaman"])).total_seconds() / 3600
-    korunan = not ana_model_acik and kayit.get("model") == ayar["modeller"][0]
-    return yas >= ayar["ana_model_koruma_saat" if korunan else "gecerlilik_saat"]
+    zeki = kayit.get("model") == ayar["zeki_model"]
+    return yas >= ayar["zeki_gorus_saat" if zeki else "gecerlilik_saat"]
 
 
 class Uretici:
@@ -144,17 +144,12 @@ class Uretici:
             return []
         hisseler = {h["kod"]: h for h in veri["hisseler"]}
         simdi = self.saat()
-        ana_acik = self.ana_model_acik()
         return [
             kod for kod in kodlar
             if kod in hisseler
-            and gorus_gerekli(self.gorusler[piyasa].get(kod), hisseler[kod], self.yz,
-                              ana_model_acik=ana_acik)
+            and gorus_gerekli(self.gorusler[piyasa].get(kod), hisseler[kod], self.yz)
             and simdi - self._denendi.get((piyasa, kod), -1e9) > 30 * 60
         ]
-
-    def ana_model_acik(self):
-        return self.analist.acik(self.yz["modeller"][0])
 
     def _haber_topla(self, piyasa, hisse):
         """(son haberler, 3 aydan eski haberler)"""
@@ -234,8 +229,7 @@ class Uretici:
             cevap, model = self.analist.sor(istem)
         sonuc = gemini.sonucu_dogrula(
             cevap, {k: len(y) for k, (y, e) in bulunan.items()},
-            {k: len(y) + len(e) for k, (y, e) in bulunan.items()},
-            {k for k, r in rakamlar.items() if r})
+            {k: len(y) + len(e) for k, (y, e) in bulunan.items()})
 
         with self.kilit:
             for kod, gorus in sonuc.items():
@@ -289,7 +283,9 @@ class Uretici:
             if not mesaj and not self.kota_var():
                 mesaj = "Yapay zekâ için istek sınırımız doldu; görüşler bir süre sonra yenilenecek."
             sonuc["yz"] = {"anahtar_var": bool(self.analist.anahtar), "mesaj": mesaj,
-                           "gecerlilik_saat": self.yz["gecerlilik_saat"]}
+                           "gecerlilik_saat": self.yz["gecerlilik_saat"],
+                           "zeki_model": self.yz["zeki_model"],
+                           "zeki_gorus_saat": self.yz["zeki_gorus_saat"]}
             return sonuc
 
     # ---------- çalışmalar arasında saklanan durum ----------

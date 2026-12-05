@@ -1,7 +1,8 @@
 """Şirketin temel rakamları (Yahoo Finance).
 
-Yapay zekâ puanı yalnız haber başlıklarına değil bu rakamlara da dayanır; aynı
-rakamlar sayfada gösterilir ki kullanıcı puanı denetleyebilsin.
+Yapay zekâ düşüşü açıklarken haber başlıklarının yanında bu rakamları da görür;
+aynı rakamlar sayfada gösterilir. Analist hedef fiyatı ve al/sat ortalaması
+bilerek alınmaz: bunlar tavsiye niteliğindedir.
 """
 from datetime import datetime, timezone
 
@@ -37,7 +38,8 @@ def duzenle(bilgi, simdi=None):
         ekle("Fiyat/kazanç (F/K)", "trailingPE", _sayi, olagan)
         ekle("Piyasa değeri/defter değeri (PD/DD)", "priceToBook", _sayi, olagan)
     ekle("Beklenen kâra göre F/K", "forwardPE", _sayi, olagan)
-    yuzde = lambda x: f"%{_sayi(x * 100)}"
+    imzali = lambda x: f"{'−' if x < 0 else ''}%{_sayi(abs(x))}"
+    yuzde = lambda x: imzali(x * 100)
     ekle("Net kâr marjı", "profitMargins", yuzde, lambda x: x != 0)
     ekle("Özsermaye kârlılığı", "returnOnEquity", yuzde)
     ekle("Yıllık gelir büyümesi", "revenueGrowth", yuzde)
@@ -49,11 +51,6 @@ def duzenle(bilgi, simdi=None):
     ekle("Eldeki nakit", "totalCash", tutar)
     ekle("Toplam borç", "totalDebt", tutar)
     ekle("Temettü verimi", "dividendYield", lambda x: f"%{_sayi(x)}", lambda x: x > 0)
-    analist = bilgi.get("numberOfAnalystOpinions") or 0
-    if analist >= 3:
-        sonuc["İzleyen analist sayısı"] = str(analist)
-        ekle("Analistlerin ortalama hedef fiyatı", "targetMeanPrice", lambda x: f"{_sayi(x, 2)} {para}")
-        ekle("Analist ortalaması (1 güçlü al, 5 güçlü sat)", "recommendationMean", lambda x: _sayi(x, 1))
     if bilgi.get("fiftyTwoWeekLow") and bilgi.get("fiftyTwoWeekHigh"):
         sonuc["52 haftalık en düşük ve en yüksek"] = (
             f'{_sayi(bilgi["fiftyTwoWeekLow"], 2)} – {_sayi(bilgi["fiftyTwoWeekHigh"], 2)} {para}')

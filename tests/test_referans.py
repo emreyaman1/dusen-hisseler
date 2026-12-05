@@ -112,9 +112,6 @@ class SahteAnalist:
     def hazir(self):
         return True
 
-    def acik(self, model):
-        return True
-
     def sor(self, istem):
         self.istemler.append(istem)
         return [{"kod": "AAA", "ozet": "Özet.", "nedenler": [], "dayanak": "haber", "guven": "orta",

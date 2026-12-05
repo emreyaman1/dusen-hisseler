@@ -32,15 +32,15 @@ def yaz(mesaj):
 def buyuk_dusenler(veri):
     """En büyük şirketler içinde en çok düşenler.
 
-    Genel listeleri çoğunlukla küçük ve oynak hisseler doldurur; "çok düşmüş ama
-    almaya değer" aday ararken büyük şirketler de puanlanır.
+    Genel listeleri çoğunlukla küçük ve oynak hisseler doldurur; "En büyük 100
+    şirket" süzgecinde de açıklama görünsün diye büyükler ayrıca eklenir.
     """
     buyukler = veri["hisseler"][:BUYUK_SIRKET]  # piyasa değerine göre sıralı gelir
     return [hesap.en_cok_dusenler(buyukler, d, BUYUK_ADET) for d in BUYUK_DONEMLER]
 
 
 def listedekiler(veri):
-    """Puanlanacak hisseler, görüş alınma sırasıyla.
+    """Görüş alınacak hisseler, sırasıyla.
 
     Sayfa açılınca görünen 1 günlük liste önce gelir; sonra büyük şirketlerin ve
     diğer dönemlerin birincileri, ikincileri... Kota az kalsa da her listenin başı dolar.
@@ -52,13 +52,11 @@ def listedekiler(veri):
     return list(dict.fromkeys(kodlar))
 
 
-def gorus_sirasi(veri, gorusler, ana_model):
-    """Puanı olmayanlar, sonra yedek modelin yazdıkları, sonra en eskiler."""
+def gorus_sirasi(veri, gorusler, zeki_model):
+    """Hiç görüşü olmayanlar, sonra diğer modellerin yazdıkları, sonra en eskiler."""
     def anahtar(kod):
         g = gorusler.get(kod)
-        if not g or "puan" not in g:
-            return (False,)
-        return (True, g.get("model") == ana_model, g["zaman"])
+        return (False,) if not g else (True, g.get("model") == zeki_model, g["zaman"])
     return sorted(listedekiler(veri), key=anahtar)
 
 
@@ -73,7 +71,7 @@ def gorusleri_al(uretici, en_cok_paket, sure_dk, saat=time.monotonic):
                     or not uretici.analist.hazir() or not uretici.kota_var()):
                 break
             sira = gorus_sirasi(uretici.veri[piyasa], uretici.gorusler[piyasa],
-                                uretici.yz["modeller"][0])
+                                uretici.yz["zeki_model"])
             if not uretici.bekleyenler(piyasa, sira):
                 continue
             paket += 1
@@ -106,9 +104,9 @@ def piyasa_yaz(uretici, piyasa, hedef):
     saklanan = uretici.onbellek / f"son_{piyasa}.json"
     veri = uretici.cikti(piyasa)
     if veri:
-        puanlanacak = listedekiler(veri)
-        veri["yz"].update(bekleyen=sum(k not in veri["gorusler"] for k in puanlanacak),
-                          puanlanacak=puanlanacak)
+        alinacak = listedekiler(veri)
+        veri["yz"].update(bekleyen=sum(k not in veri["gorusler"] for k in alinacak),
+                          gorus_alinacak=alinacak)
         veri.update(hazir=True, hata=None)
         dosya.json_yaz(saklanan, veri)
     else:

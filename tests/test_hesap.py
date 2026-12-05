@@ -90,11 +90,11 @@ class Siralama(unittest.TestCase):
 
 
 class GorusYenileme(unittest.TestCase):
-    ayar = {"gecerlilik_saat": 2, "yeniden_sor_puan": 3.0}
+    ayar = {"gecerlilik_saat": 2, "yeniden_sor_puan": 3.0, "zeki_model": "zeki", "zeki_gorus_saat": 24}
 
     def kayit(self, saat_once, degisim):
         an = datetime.now(timezone.utc) - timedelta(hours=saat_once)
-        return {"zaman": an.isoformat(), "degisim_1g": degisim, "puan": 5}
+        return {"zaman": an.isoformat(), "degisim_1g": degisim}
 
     def test_kurallar(self):
         hisse = {"degisim": {"1g": -6.0}}

@@ -13,7 +13,7 @@
 <body>
   <header>
     <h1>Düşen Hisseler</h1>
-    <p class="alt-baslik">Çok düşen hisseler, olası nedenleri ve yapay zekânın alım puanı</p>
+    <p class="alt-baslik">En çok düşen hisseler ve olası düşüş nedenleri</p>
     <p id="canli" class="canli" hidden><i aria-hidden="true"></i><span id="canli-metin"></span></p>
   </header>
 
@@ -35,10 +35,6 @@
     </div>
 
     <div class="ust-secim">
-      <div class="dugme-grubu" id="siralamalar" role="group" aria-label="Sıralama">
-        <button type="button" data-deger="dusus">En çok düşen</button>
-        <button type="button" data-deger="puan">En yüksek puan</button>
-      </div>
       <div class="dugme-grubu" id="gorunumler" role="group" aria-label="Görünüm">
         <button type="button" data-deger="kart">Kartlar</button>
         <button type="button" data-deger="tablo">Tablo</button>
@@ -60,10 +56,6 @@
       </select>
     </div>
 
-    <p class="not"><strong>Alım puanı (0–10)</strong>, yapay zekânın haber başlıklarına, fiyatlara ve şirket rakamlarına
-       bakarak “bu fiyattan almayı düşünmek ne kadar mantıklı?” sorusuna verdiği cevaptır. Sınanmış bir yöntem
-       değildir, yanılabilir; yatırım tavsiyesi değildir.</p>
-
     <p id="donem-notu" class="not" hidden>Uzun dönem değişimleri hissenin kendi para birimindedir; enflasyon düşülmemiştir.
        Bölünme ve temettü (kâr payı) hesaba katılmıştır. Listede yalnızca bugün işlem gören şirketler vardır.</p>
     <section id="ozet" class="ozet" aria-live="polite"></section>
@@ -73,8 +65,8 @@
   </main>
 
   <footer>
-    <p><strong>Yatırım tavsiyesi değildir.</strong> Puan ve yorumlar bir yapay zekânın değerlendirmesidir;
-       karar ve sorumluluk size aittir.</p>
+    <p><strong>Yatırım tavsiyesi değildir.</strong> Site al, sat ya da tut demez ve hisselere puan vermez.
+       Açıklamalar bir yapay zekânın haber başlıklarından çıkardığı olası nedenlerdir, yanılabilir.</p>
     <p>Fiyatlar ve şirket rakamları Yahoo Finance'ten gelir. Liste hafta içi borsa saatlerinde yaklaşık 10 dakikada,
        diğer zamanlarda saatte bir güncellenecek şekilde ayarlıdır; güncelleme gecikebilir. Borsa İstanbul fiyatları
        kaynağında ayrıca yaklaşık 15 dakika gecikmelidir ve veriler hata içerebilir.</p>

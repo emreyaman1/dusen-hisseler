@@ -126,26 +126,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 }
 
 .kartlar { list-style: none; margin: 0; padding: 0; }
-.sag { margin-left: auto; }
 
-.puan {
-  display: inline-block;
-  min-width: 48px;
-  padding: 2px 8px;
-  border: 1.5px solid var(--yazi-soluk);
-  border-radius: 8px;
-  font-weight: 700;
-  text-align: center;
-  white-space: nowrap;
-}
-.puan-yuksek { color: var(--yukselis); border-color: var(--yukselis); }
-.puan-dusuk { color: var(--dusus); border-color: var(--dusus); }
-.puan-yok { color: var(--yazi-soluk); border-color: var(--cizgi); font-size: 12px; font-weight: 400; }
-.puan-satiri { display: flex; gap: 12px; align-items: flex-start; margin: 4px 0 6px; }
-.puan-satiri > .puan { flex: none; font-size: 22px; padding: 6px 10px; }
-.iki-sutun { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 18px; }
-.gorus .artilar h4 { color: var(--yukselis); }
-.gorus .eksiler h4 { color: var(--dusus); }
 .gorus .etiketler h4 { margin: 0 4px 0 0; font-size: 14px; }
 .rakamlar { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 2px 14px; margin: 4px 0 10px; font-size: 13px; }
 .rakamlar dt { color: var(--yazi-soluk); }

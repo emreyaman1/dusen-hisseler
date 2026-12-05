@@ -55,37 +55,23 @@ class Dogrulama(unittest.TestCase):
         self.assertEqual((bos["uzun_vade"], bos["uzun_haberler"], bos["uzun_guven"]), ("", [], "dusuk"))
 
 
-class Puan(unittest.TestCase):
-    def puan(self, deger, artilar=("a",), rakamli=("A",), haber=2):
-        kayit = {"kod": "A", "ozet": "Açıklama.", "puan": deger, "artilar": list(artilar), "eksiler": ["e"]}
-        return gemini.sonucu_dogrula([kayit], {"A": haber}, rakamli=set(rakamli))["A"]["puan"]
+class TavsiyeYok(unittest.TestCase):
+    def test_puan_ve_alim_gerekcesi_istenmez_ve_saklanmaz(self):
+        alanlar = gemini.SEMA["items"]["properties"]
+        for yasak in ("puan", "puan_gerekcesi", "artilar", "eksiler"):
+            self.assertNotIn(yasak, alanlar)
+        kayit = {"kod": "A", "ozet": "Açıklama.", "puan": 9, "artilar": ["alın"]}
+        sonuc = gemini.sonucu_dogrula([kayit], {"A": 2})["A"]
+        self.assertFalse({"puan", "artilar", "eksiler", "puan_gerekcesi"} & set(sonuc))
 
-    def test_gecerli_puan(self):
-        self.assertEqual(self.puan(9), 9)
-        self.assertEqual(self.puan(0, artilar=()), 0)
-
-    def test_gecersiz_puan_yok_sayilir(self):
-        for deger in (11, -1, 7.5, "8", None, True):
-            self.assertIsNone(self.puan(deger), deger)
-
-    def test_dayanagi_zayif_puan_tavana_cekilir(self):
-        self.assertEqual(self.puan(9, rakamli=()), 5)           # şirket rakamı yok
-        self.assertEqual(self.puan(9, rakamli=(), haber=0), 4)  # haber de yok
-        self.assertEqual(self.puan(9, artilar=()), 6)           # neden alınacağı söylenmemiş
-
-    def test_zeki_modelin_gorusu_hakki_dolmusken_korunur(self):
+    def test_zeki_modelin_gorusu_daha_uzun_tutulur(self):
         ayar = dosya.ayarlari_oku()["yapay_zeka"]
         simdi = uret.datetime(2026, 12, 5, 12, tzinfo=uret.timezone.utc)
-        kayit = {"puan": 5, "model": ayar["modeller"][0], "zaman": "2026-12-05T06:00:00+00:00",
-                 "degisim_1g": -2.0}
+        kayit = {"model": ayar["zeki_model"], "zaman": "2026-12-05T06:00:00+00:00", "degisim_1g": -2.0}
         hisse = {"degisim": {"1g": -2.0}}
-        self.assertTrue(uret.gorus_gerekli(kayit, hisse, ayar, simdi, ana_model_acik=True))
-        self.assertFalse(uret.gorus_gerekli(kayit, hisse, ayar, simdi, ana_model_acik=False))
-        yedek = {**kayit, "model": ayar["modeller"][-1]}
-        self.assertTrue(uret.gorus_gerekli(yedek, hisse, ayar, simdi, ana_model_acik=False))
-        self.assertTrue(uret.gorus_gerekli(kayit, {"degisim": {"1g": -9.0}}, ayar, simdi, ana_model_acik=False))
-        eski_bicim = {k: v for k, v in kayit.items() if k != "puan"}
-        self.assertTrue(uret.gorus_gerekli(eski_bicim, hisse, ayar, simdi, ana_model_acik=False))
+        self.assertFalse(uret.gorus_gerekli(kayit, hisse, ayar, simdi))
+        self.assertTrue(uret.gorus_gerekli({**kayit, "model": ayar["modeller"][0]}, hisse, ayar, simdi))
+        self.assertTrue(uret.gorus_gerekli(kayit, {"degisim": {"1g": -9.0}}, ayar, simdi))
 
 
 class SirketRakamlari(unittest.TestCase):
@@ -98,8 +84,12 @@ class SirketRakamlari(unittest.TestCase):
         self.assertEqual(r["Fiyat/kazanç (F/K)"], "5,2")
         self.assertEqual(r["Net kâr marjı"], "%12,3")
         self.assertEqual(r["Serbest nakit akışı"], "353,2 milyon TRY")
-        self.assertNotIn("Analistlerin ortalama hedef fiyatı", r)  # 3'ten az analist
         self.assertNotIn("Temettü verimi", r)
+        self.assertEqual(temel.duzenle({**self.BILGI, "profitMargins": -0.116})["Net kâr marjı"], "−%11,6")
+
+    def test_analist_tavsiyesi_alinmaz(self):
+        r = temel.duzenle({**self.BILGI, "numberOfAnalystOpinions": 20, "recommendationMean": 1.5})
+        self.assertFalse([ad for ad in r if "nalist" in ad])
 
     def test_para_birimi_karisiksa_yaniltici_oran_atilir(self):
         r = temel.duzenle({**self.BILGI, "financialCurrency": "USD"})

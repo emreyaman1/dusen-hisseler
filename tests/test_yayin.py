@@ -33,8 +33,7 @@ class SahteAnalist(gemini.Analist):
         kodlar = re.findall(r'"kod": "(\w+)"', istem)
         return [{"kod": k, "ozet": "Özet.", "nedenler": [], "dayanak": "piyasa", "guven": "dusuk",
                  "haberler": [], "dikkat": "d", "uzun_vade": "", "uzun_guven": "dusuk",
-                 "uzun_haberler": [], "puan": 8, "puan_gerekcesi": "g", "artilar": ["a"],
-                 "eksiler": ["e"]} for k in kodlar], "model-x"
+                 "uzun_haberler": []} for k in kodlar], "model-x"
 
 
 class Sira(unittest.TestCase):
@@ -46,15 +45,14 @@ class Sira(unittest.TestCase):
     def test_once_bir_gunluk_liste_sonra_digerlerinin_basi(self):
         self.assertEqual(yayin.listedekiler(self.veri()), ["A", "B", "C", "D", "E"])
 
-    def test_puansiz_sonra_yedek_modelin_sonra_en_eski(self):
+    def test_gorusu_olmayan_sonra_yedegin_sonra_en_eski(self):
         def gorus(saat, model):
-            return {"zaman": f"2026-12-05T{saat}:00:00+00:00", "model": model, "puan": 5}
+            return {"zaman": f"2026-12-05T{saat}:00:00+00:00", "model": model}
 
-        gorusler = {"A": gorus("10", "yedek"), "C": gorus("08", "ana"), "B": gorus("09", "ana"),
-                    "E": {"zaman": "2026-12-05T07:00:00+00:00", "model": "yedek"}}  # eski biçim
-        self.assertEqual(yayin.gorus_sirasi(self.veri(), gorusler, "ana"), ["D", "E", "A", "C", "B"])
+        gorusler = {"A": gorus("10", "yedek"), "C": gorus("08", "zeki"), "B": gorus("09", "zeki")}
+        self.assertEqual(yayin.gorus_sirasi(self.veri(), gorusler, "zeki"), ["D", "E", "A", "C", "B"])
 
-    def test_buyuk_sirketlerin_dusenleri_de_puanlanir(self):
+    def test_buyuk_sirketlerin_dusenleri_de_aciklanir(self):
         veri = self.veri()
         veri["hisseler"] = [{"kod": "DEV", "degisim": dict.fromkeys(hesap.DONEMLER, -3.0), "supheli": []}]
         self.assertIn("DEV", yayin.listedekiler(veri))
@@ -96,8 +94,8 @@ class YayinTuru(unittest.TestCase):
         self.assertEqual(veri["listeler"]["1g"], ["AAA", "BBB"])
         self.assertEqual(sorted(veri["gorusler"]), ["AAA", "BBB"])
         self.assertEqual(veri["yz"]["bekleyen"], 0)
-        self.assertEqual(veri["yz"]["puanlanacak"], ["AAA", "BBB"])
-        self.assertEqual(veri["gorusler"]["AAA"]["puan"], 8)
+        self.assertEqual(veri["yz"]["gorus_alinacak"], ["AAA", "BBB"])
+        self.assertNotIn('"puan"', (self.hedef / "veri" / "tr.json").read_text(encoding="utf-8"))
         self.assertEqual(veri["gorusler"]["AAA"]["rakamlar"], {"Fiyat/kazanç (F/K)": "5,0"})
         self.assertIn("genel", uretici.analist.istemler[0])
         self.assertEqual(self.oku("grafik_us.json")["surum"], "")

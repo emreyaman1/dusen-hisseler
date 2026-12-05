@@ -6,11 +6,12 @@
     "us": { "min_piyasa_degeri": 10000000000, "min_gunluk_islem": 5000000 }
   },
   "yapay_zeka": {
-    "modeller": ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-flash-lite-latest"],
+    "modeller": ["gemini-3.8-flash", "gemini-flash-lite-latest"],
+    "zeki_model": "gemini-4-hydrogen",
     "dusunme": { "gemini-4-hydrogen": "high" },
     "paket_boyutu": 12,
     "gecerlilik_saat": 2,
-    "ana_model_koruma_saat": 24,
+    "zeki_gorus_saat": 24,
     "yeniden_sor_puan": 3.0,
     "istekler_arasi_saniye": 13,
     "saatlik_sinir": 30,
