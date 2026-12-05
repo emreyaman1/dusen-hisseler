@@ -1,9 +1,10 @@
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
-from borsa import hesap, referans, uret
+from borsa import hesap, piyasalar, referans, uret
 
 GUNLER = pd.bdate_range("2026-06-01", "2026-12-03")
 SON = pd.Timestamp("2026-12-04")
@@ -102,6 +103,26 @@ class GorusYenileme(unittest.TestCase):
         self.assertFalse(uret.gorus_gerekli(self.kayit(1, -5.0), hisse, self.ayar))
         self.assertTrue(uret.gorus_gerekli(self.kayit(2.1, -5.0), hisse, self.ayar))
         self.assertTrue(uret.gorus_gerekli(self.kayit(1, -2.0), hisse, self.ayar))
+
+
+class Endeks(unittest.TestCase):
+    KOTASYON = {"regularMarketTime": 1796397011, "regularMarketPrice": 110.0,
+                "regularMarketChangePercent": 0.3}
+
+    def sor(self, info, kapanislar):
+        gunler = pd.to_datetime(["2026-12-01", "2026-12-04"]).tz_localize("Europe/Istanbul")
+        ticker = mock.Mock(info=info)
+        ticker.history.return_value = pd.DataFrame({"Close": kapanislar}, index=gunler)
+        with mock.patch.object(piyasalar.yf, "Ticker", return_value=ticker),                 mock.patch.object(piyasalar, "_dene", lambda is_: is_()):
+            return piyasalar.endeks_anlik("tr")
+
+    def test_gunluk_degisim_kotasyondan_alinir(self):
+        gun, deger, degisim = self.sor(self.KOTASYON, [112.0, 110.0])  # geçmişte gün eksik
+        self.assertEqual((f"{gun:%Y-%m-%d}", deger, degisim), ("2026-12-04", 110.0, 0.3))
+
+    def test_kotasyon_yoksa_gecmisten_hesaplanir(self):
+        gun, deger, degisim = self.sor({}, [100.0, 110.0])
+        self.assertEqual((deger, round(degisim, 2)), (110.0, 10.0))
 
 
 class Derleme(unittest.TestCase):

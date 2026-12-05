@@ -4,6 +4,8 @@ Yahoo'nun resmî olmayan, ücretsiz verisi kullanılır (yfinance kütüphanesi)
 Fiyatlar yaklaşık 15 dakika gecikmeli gelir.
 """
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import yfinance as yf
@@ -167,8 +169,19 @@ def gecmis(semboller, baslangic, parca=100):
 
 
 def endeks_anlik(piyasa):
-    """Piyasa endeksinin son değeri: (gün, değer, günlük yüzde değişim)."""
+    """Piyasa endeksinin son değeri: (gün, değer, günlük yüzde değişim).
+
+    Günlük değişim Yahoo'nun anlık kotasyonundan alınır; günlük geçmiş listesinde
+    bazen bir gün eksik olduğundan oradan hesaplanan değişim yanlış çıkabiliyor.
+    """
     sembol = PIYASALAR[piyasa]["endeks"][0]
+    try:
+        k = _dene(lambda: yf.Ticker(sembol).info)
+        bolge = ZoneInfo(PIYASALAR[piyasa]["saat_dilimi"])
+        gun = pd.Timestamp(datetime.fromtimestamp(k["regularMarketTime"], bolge).date())
+        return gun, float(k["regularMarketPrice"]), float(k["regularMarketChangePercent"])
+    except Exception:  # kotasyon gelmezse günlük geçmişe bakılır
+        pass
     # download() yerine: geçmiş indirilirken aynı anda güvenle çağrılabilsin.
     seri = _dene(lambda: yf.Ticker(sembol).history(period="5d", interval="1d"))["Close"].dropna()
     gun = pd.Timestamp(seri.index[-1]).tz_localize(None).normalize()
