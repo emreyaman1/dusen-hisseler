@@ -10,7 +10,8 @@ import re
 # notu" gibi olay anlatan sözler bilerek dışarıda bırakılmıştır.
 _METIN = re.compile(
     r"hedef fiyat|fiyat hedef|hedeflenen fiyat|hedef seviye"
-    r"|(analist|aracı kurum)\w*\b[^.!?]{0,80}\bnot\w*\s+(indir|düşür|yükselt|artır)"
+    r"|\banalist|adil değer|aşırı değerle|değerleme uyarı"
+    r"|aracı kurum\w*\b[^.!?]{0,80}\bnot\w*\s+(indir|düşür|yükselt|artır)"
     r"|\b(al|sat|tut|alım|satım|yatırım)\b[\"'”’)]*\s+tavsiye"
     r"|tavsiye\w*\s+(not|liste)"
     r"|alım fırsat"
@@ -62,10 +63,15 @@ def ayikla(metin):
 
 
 def gorus_uygunsuz(gorus):
-    """Saklanan bir görüşün metninde tavsiyeye benzeyen ifade var mı?"""
+    """Saklanan görüşte tavsiyeye benzeyen ifade var mı, ya da yalnız onlara mı dayanıyor?"""
     metinler = [gorus.get("ozet", ""), gorus.get("uzun_vade", ""), gorus.get("dikkat", ""),
                 *gorus.get("nedenler", [])]
-    return any(_METIN.search(m) for m in metinler)
+    if any(_METIN.search(m) for m in metinler):
+        return True
+    # Gösterdiği kaynakların hepsi tavsiye başlığıysa açıklama da onlardan çıkmıştır.
+    return any(
+        kaynaklar and all(baslik_uygunsuz(h["baslik"]) for h in kaynaklar)
+        for kaynaklar in (gorus.get("haberler"), gorus.get("uzun_haberler")))
 
 
 def basliklari_sade(gorus):

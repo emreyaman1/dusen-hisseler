@@ -104,8 +104,13 @@ class TavsiyeYok(unittest.TestCase):
         iyi = {"ozet": "Zarar açıklandı.", "zaman": zaman,
                "haberler": [{"baslik": "Zarar büyüdü"}, {"baslik": "Hedef fiyat açıklandı"}]}
 
+        dayanaksiz = {"ozet": "Satışlar geriledi.", "zaman": zaman,
+                      "haberler": [{"baslik": "Should You Buy Nvidia Shares?"}]}
+        analistli = {"ozet": "Analistlerin temkinli yaklaşımı etkili oldu.", "zaman": zaman}
+
         class Uretici:
-            gorusler = {"tr": {"KOTU": kotu, "IYI": iyi}}
+            gorusler = {"tr": {"KOTU": kotu, "IYI": iyi, "DAYANAKSIZ": dayanaksiz,
+                               "ANALISTLI": analistli}}
 
         yayin.eski_gorusleri_at(Uretici)
         self.assertEqual(list(Uretici.gorusler["tr"]), ["IYI"])
